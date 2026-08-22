@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+
+    <!-- Include all app files first -->
+    <include domain="file" path="."/>
+    <include domain="sharedpref" path="."/>
+
+    <!-- Then exclude what we don't want to backup -->
+    <exclude domain="file" path="files/python_files"/>
+
+</full-backup-content>

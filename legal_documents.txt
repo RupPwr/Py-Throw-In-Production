@@ -1,0 +1,101 @@
+========================================
+TERMS & CONDITIONS
+========================================
+Terms & Conditions
+
+Py Throw App
+Last Updated: August 2026
+Developed by: Rup's Laboratory
+
+1. Agreement to Terms
+Py Throw is an educational programming and Python learning application developed by Rup's Laboratory. By downloading, installing, accessing, or using Py Throw, you agree to be bound by these Terms & Conditions. If you do not agree to these terms, please do not use the application.
+
+2. Educational & Learning Purpose
+Py Throw is designed and provided solely for educational, learning, and study purposes. It provides a local offline development environment to help users learn programming concepts, understand Python syntax, and practice writing and executing code.
+
+The application is never intended, designed, or authorized to cause harm, disruption, damage, or unauthorized access to any person, device, operating system, network, service, or data.
+
+3. Age Requirement & Eligibility
+This application is intended for users who are at least 13 years of age. If you are between the ages of 13 and 18, you represent that you have reviewed these terms with your parent or legal guardian and obtained their permission to use the application.
+
+4. Responsible & Lawful Use
+You agree to use Py Throw exclusively in a responsible, ethical, and lawful manner. You expressly agree NOT to use the application for:
+• Developing, compiling, testing, or executing malware, viruses, worms, trojans, spyware, or malicious payloads.
+• Attempting unauthorized access, penetration testing without written consent, network probing, or system exploitation.
+• Disrupting, overwhelming, or interfering with any device, network, server, or digital service.
+• Violating any applicable local, state, national, or international laws or regulations.
+• Infringing upon the privacy, intellectual property, or legal rights of any person or organization.
+
+5. User Responsibility for Code Execution
+All code, scripts, files, and logic that you write, import, or execute within Py Throw are your sole responsibility. The developer does not inspect, monitor, or control user-authored code. You acknowledge and accept full responsibility for all effects, outcomes, and computational consequences resulting from the execution of your code on your device.
+
+6. Intellectual Property
+User Ownership: You retain full ownership, copyright, and intellectual property rights in and to the original code and scripts you create.
+
+App Ownership: The Py Throw application, including its source code, UI designs, graphics, branding, and bundled example scripts, is the intellectual property of Rup's Laboratory. You may not decompile, reverse engineer, extract source code, or redistribute the application without express written authorization.
+
+7. Local Storage & File Safety
+All files are saved and managed directly on your device's local storage via Android's Storage Access Framework (SAF). Py Throw does not provide cloud synchronization or automated remote backups. You are solely responsible for maintaining backups of your important files and code.
+
+8. Third-Party Open Source Libraries
+Py Throw incorporates trusted open-source software libraries, including Chaquopy, Sora Editor, Termux Terminal View, and AndroidX / Material Design components. These libraries are provided under their respective open-source licenses and run strictly locally in-process.
+
+9. Disclaimer of Warranties
+Py Throw is provided on an "AS IS" and "AS AVAILABLE" basis without warranties of any kind, either express or implied, including but not limited to implied warranties of merchantability, fitness for a particular purpose, non-infringement, or uninterrupted, error-free operation. Your use of the application is at your sole risk.
+
+10. Limitation of Liability & Indemnity
+To the maximum extent permitted by applicable law, Rup's Laboratory and its contributors shall not be liable for any direct, indirect, incidental, special, consequential, or punitive damages, including loss of data, device malfunction, or business interruption arising out of your use of or inability to use the application.
+
+You agree to indemnify, defend, and hold harmless Rup's Laboratory from and against any claims, liabilities, damages, or costs resulting from your violation of these terms or any unlawful code execution.
+
+11. Changes to Terms
+We reserve the right to revise or update these Terms & Conditions at any time. When updates are published, the "Last Updated" date at the top of this document will be modified. Continued use of the application following any changes signifies your acceptance of the updated terms.
+
+12. Governing Law & Jurisdiction
+These terms shall be governed by and construed in accordance with the laws of India, without regard to its conflict of law principles. Any dispute arising out of or relating to these terms shall be subject to the exclusive jurisdiction of the courts located in India.
+
+13. Contact Us
+Email: pythrowsprt@gmail.com
+
+If you have any questions or feedback regarding these Terms & Conditions, please reach out to us at the email above.
+
+(c) 2026 Py Throw. All rights reserved. | Rup's Laboratory
+
+
+========================================
+PRIVACY POLICY
+========================================
+Privacy Policy
+
+This application respects your privacy.
+
+Data Collection:
+• NO data is collected
+• NO personal information is tracked
+• NO internet connection is required
+• NO ads or third-party trackers
+
+Storage:
+• All files are stored locally on your device
+• You have full control over your files
+• Files are NOT uploaded anywhere
+
+Third-Party Libraries:
+• Chaquopy: Embedded offline Python runtime
+• Sora Editor: Local syntax highlighting & editor
+• Termux Terminal: Local terminal emulation & output
+• AndroidX & Material: Google standard UI
+All libraries execute strictly in-process with zero telemetry or network transmission.
+
+Permissions:
+• Read/Write storage: To save and load Python files
+• No internet permission
+
+Python Execution:
+• All code runs locally on your device
+• No code is sent to external servers
+
+Contact:
+If you have any privacy concerns, please contact us.
+
+Last Updated: August 2026

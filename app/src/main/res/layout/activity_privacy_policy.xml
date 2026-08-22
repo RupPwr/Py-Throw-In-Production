@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/colorBackground">
+
+    <!-- TOOLBAR -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="?attr/colorBackground"
+        android:elevation="4dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="0dp">
+
+            <ImageButton
+                android:id="@+id/btn_back"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="0dp"
+                android:layout_marginStart="0dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Back"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_arrow_back"
+                android:tint="?attr/colorOnPrimary" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Privacy Policy"
+                android:textColor="?attr/colorOnPrimary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/iv_external_link"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Share Link"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_external_link"
+                app:tint="?attr/colorOnPrimary" />
+
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- SCROLLABLE CONTENT -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:paddingBottom="68dp">
+
+            <!-- Header -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="Privacy Policy"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Py Throw App"
+                android:textSize="14sp"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:layout_marginBottom="16dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Last Updated: August 2026"
+                android:textSize="12sp"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:layout_marginBottom="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Developed by: Rup's Laboratory"
+                android:textSize="12sp"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:layout_marginBottom="16dp" />
+
+            <!-- Section 1 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="1. Introduction &amp; Educational Purpose"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Py Throw is an educational, fully offline Python code editor and execution application developed by Rup's Laboratory. It is built to help users learn, practice, and explore computer programming in a safe, local environment. We believe privacy is a fundamental right, which is why Py Throw is engineered to operate 100% locally on your Android device without requiring internet access or transmitting user data."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 2 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="2. Zero Personal Data Collection"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="We do not collect, store, transmit, or share any personal information. Specifically:\n• No User Accounts: You do not need to register, create an account, or log in.\n• No Personal Identifiers: We never request your name, email, phone number, contacts, or location.\n• No Code Telemetry: Your scripts and source code stay strictly on your local device."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 3 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="3. Local Storage &amp; File Access"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Py Throw manages files via Android's secure Storage Access Framework (SAF). Storage access is granted only when you explicitly choose a folder through the Android system file picker. The application only accesses Python (.py) and text (.txt) files located in your selected directory. We do not access, scan, or index your personal photos, media, or files outside your chosen directory."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 4 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="4. 100% Offline Architecture"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Py Throw does not require an active internet connection to function. The application manifest does not request the INTERNET permission. All code parsing, editing, and execution happen entirely locally on your device's processor. No code or user files are ever uploaded to cloud servers or third parties."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 5 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="5. Third-Party Open Source Libraries"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Py Throw utilizes trusted open-source libraries to power its editor, terminal, and runtime. All third-party libraries operate strictly locally in-process without network communication:\n\n• Chaquopy: Embedded Python runtime environment for local code interpretation.\n• Sora Editor: Local syntax highlighting, text editing, and line numbering engine.\n• Termux Terminal View &amp; Emulator: Terminal output rendering and local keyboard input component.\n• AndroidX &amp; Material Design: Google Android UI framework libraries for responsive design.\n\nNone of these libraries include analytics, tracking SDKs, or background telemetries."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 6 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="6. No Analytics, Tracking, or Advertising"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="• No Ads: Py Throw contains zero advertisements or ad-network SDKs.\n• No Analytics: We do not track user events, navigation flows, or session durations.\n• No Crash Telemetry: Crash logs are not transmitted across the network."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 7 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="7. Security &amp; Runtime Safeguards"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="To provide a stable learning environment, Py Throw includes built-in safeguards against runaway computations (such as excessive exponentiation or extreme memory allocations) and provides session thread cancellation controls to allow users to pause or halt running scripts at any time."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 8 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="8. Children's Privacy"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Py Throw is designed for students and learners aged 13 and older. Because we do not collect any personal data, no identifiable information from minors is ever gathered, stored, or processed."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 9 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="9. Changes to This Privacy Policy"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="We may update this Privacy Policy from time to time. Any revisions will be reflected inside the application with an updated &quot;Last Updated&quot; date. Continued use of Py Throw represents your agreement to the updated policy."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Section 10 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="10. Contact Us"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Email: pythrowsprt@gmail.com\n\nIf you have any questions or feedback regarding this Privacy Policy, please contact us at the email above."
+                android:textSize="14sp"
+                android:textColor="@color/text_smooth_white"
+                android:layout_marginBottom="16dp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <!-- Footer -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="?attr/colorSurfaceVariant"
+                android:layout_marginVertical="16dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="(c) 2026 Py Throw. All rights reserved. | Rup's Laboratory"
+                android:textSize="12sp"
+                android:textColor="@color/text_smooth_white"
+                android:gravity="center"
+                android:layout_marginBottom="16dp" />
+
+            <!-- Terms Button -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_terms_conditions"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginBottom="16dp"
+                android:text="View Terms &amp; Conditions"
+                android:textSize="14sp"
+                app:cornerRadius="8dp"
+                app:backgroundTint="?attr/colorPrimary" />
+
+        </LinearLayout>
+
+    </ScrollView>
+
+</LinearLayout>

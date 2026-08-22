@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+
+    <cloud-backup>
+        <!-- Include everything first -->
+        <include domain="file" path="."/>
+        <include domain="sharedpref" path="."/>
+
+        <!-- Then exclude what we don't want -->
+        <exclude domain="file" path="files/python_files"/>
+    </cloud-backup>
+
+    <device-transfer>
+        <!-- Include everything first -->
+        <include domain="file" path="."/>
+        <include domain="sharedpref" path="."/>
+
+        <!-- Then exclude user code files -->
+        <exclude domain="file" path="files/python_files"/>
+    </device-transfer>
+
+</data-extraction-rules>
