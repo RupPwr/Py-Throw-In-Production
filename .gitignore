@@ -1,19 +1,18 @@
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+# Auto-generated Build Files (ये हटनी चाहिए) |
+.gradle/
+build/
+app/build/
+app/.cxx/
+.externalNativeBuild/
+
+# Local SDK Paths (यह दूसरे PC पर अलग होता है) |
 local.properties
 
-.idea/
+# Android Studio Personal Workspace
+.idea/workspace.xml
+.idea/caches/
+.idea/libraries/
 
+# Built APKs
+*.apk
 app/release/
