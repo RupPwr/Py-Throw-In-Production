@@ -102,11 +102,6 @@
         app:showAsAction="never" />
 
     <item
-        android:id="@+id/menu_device_profile"
-        android:title="Device Performance Tier"
-        app:showAsAction="never" />
-
-    <item
         android:id="@+id/menu_settings"
         android:title="Settings"
         app:showAsAction="never" />

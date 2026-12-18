@@ -10,7 +10,14 @@
     "editorCursor.foreground": "#66C8FF",
     "editorLineNumber.foreground": "#65758B",
     "editorLineNumber.activeForeground": "#66C8FF",
-    "editorGutter.background": "#171B21"
+    "editorGutter.background": "#171B21",
+    "highlightedDelimitersForeground": "#C9D1D9",
+    "completionWindowBackground": "#1E242C",
+    "completionWindowBackgroundCurrent": "#23384F",
+    "tooltipBackground": "#1E242C",
+    "tooltipBriefMessageColor": "#F3F5F7",
+    "tooltipDetailedMessageColor": "#B7C0CA",
+    "tooltipActionColor": "#4D9DFF"
   },
   "tokenColors": [
     {

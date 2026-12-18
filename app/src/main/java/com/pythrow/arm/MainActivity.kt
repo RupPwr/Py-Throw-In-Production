@@ -1,5 +1,9 @@
 package com.pythrow.arm
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Typeface
@@ -337,15 +341,15 @@ class MainActivity : AppCompatActivity() {
             SoraEditorManager.insertTab(binding.editor)
             updateUndoRedoButtons()
         }
-        addQuickKey("→", R.color.app_accent, minWidthPx, bold = true) {
+        addQuickKey(">>", R.color.app_accent, minWidthPx, bold = true) {
             SoraEditorManager.indentSelection(binding.editor)
             updateUndoRedoButtons()
         }
-        addQuickKey("←", R.color.app_accent, minWidthPx, bold = true) {
+        addQuickKey("<<", R.color.app_accent, minWidthPx, bold = true) {
             SoraEditorManager.dedentSelection(binding.editor)
             updateUndoRedoButtons()
         }
-        addQuickKey("⚡", R.color.app_warning, minWidthPx, bold = true) {
+        addQuickKey("SNIP", R.color.app_warning, actionMinWidthPx, bold = true) {
             showSnippetsDialog()
         }
 
@@ -1150,28 +1154,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showDeviceProfileDialog() {
-        val budget = AppOptimizer.detectBudget(this, forceRefresh = true)
-        val thermalText = if (budget.isPowerConstrained) "Constrained (Battery Saver / Warm)" else "Normal"
-        val details = buildString {
-            appendLine("Active Tier: ${budget.tier.name}")
-            appendLine("Device RAM: ${budget.totalRamMb} MB")
-            appendLine("CPU Cores: ${budget.cpuCores}")
-            appendLine("Power / Thermal: $thermalText")
-            appendLine("AST Lint Debounce: ${budget.lintDebounceMs} ms")
-            appendLine("Output Buffer Cap: ${budget.maxOutputChars / 1000}K chars")
-            appendLine("Terminal Queue Cap: ${budget.maxQueuedTerminalBytes / (1024 * 1024)} MB")
-            appendLine("History Snapshots Limit: ${budget.maxHistorySnapshots} per file")
-            append("GPU Hardware Layer: ${if (budget.enableHardwareLayer) "Enabled" else "Power-Safe Software"}")
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Android Resource Profile")
-            .setMessage(details)
-            .setPositiveButton("OK", null)
-            .show()
-    }
-
     private fun updateSaveButtonState() {
         // Save action is located in the top-right overflow menu
     }
@@ -1690,29 +1672,142 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Top 5 pinned main buttons
+        fun bindExpandableGroup(header: View, arrow: View, children: View) {
+            header.setOnClickListener {
+                val expand = children.visibility != View.VISIBLE
+                children.visibility = if (expand) View.VISIBLE else View.GONE
+                arrow.animate().rotation(if (expand) 180f else 0f).setDuration(150).start()
+            }
+        }
+
+        // Top 4 constant main buttons
         bindSideAction(binding.btnSideNew) { createNewFile() }
         bindSideAction(binding.btnSideSave) { saveCode() }
-        bindSideAction(binding.btnSideFind) { openFindReplaceBar() }
         bindSideAction(binding.btnSideFiles) { openFileManager() }
         bindSideAction(binding.btnSideSettings) { openSettings() }
 
-        // Remaining menu options styled like the existing menu
-        bindSideAction(binding.sideGoto) { showGoToLineDialog() }
-        bindSideAction(binding.sideOutline) { showStructureOutline() }
+        // Expandable combined groups
+        bindExpandableGroup(binding.groupCodeEdit, binding.ivArrowCodeEdit, binding.childrenCodeEdit)
+        bindExpandableGroup(binding.groupInspectNav, binding.ivArrowInspectNav, binding.childrenInspectNav)
+        bindExpandableGroup(binding.groupRunConsole, binding.ivArrowRunConsole, binding.childrenRunConsole)
+        bindExpandableGroup(binding.groupAboutUs, binding.ivArrowAboutUs, binding.childrenAboutUs)
+        bindExpandableGroup(binding.groupLegal, binding.ivArrowLegal, binding.childrenLegal)
+
+        // Code & Edit
+        bindSideAction(binding.sideFind) { openFindReplaceBar() }
         bindSideAction(binding.sideFormat) { formatCurrentCode() }
         bindSideAction(binding.sideSnippets) { showSnippetsDialog() }
         bindSideAction(binding.sideRenameSymbol) { showRenameSymbolDialog() }
+
+        // Inspect & Navigate
+        bindSideAction(binding.sideGoto) { showGoToLineDialog() }
+        bindSideAction(binding.sideOutline) { showStructureOutline() }
+        bindSideAction(binding.sideCodeMetrics) { showCodeMetricsDialog() }
+        bindSideAction(binding.sidePackages) { showPackagesExplorer() }
+
+        // Run & Console
         bindSideAction(binding.sideRunArgs) { showRunWithArgsDialog() }
         bindSideAction(binding.sideProfileRun) { launchPythonExecution(scriptArgs = null, profileRun = true) }
-        bindSideAction(binding.sidePackages) { showPackagesExplorer() }
-        bindSideAction(binding.sideCodeMetrics) { showCodeMetricsDialog() }
         bindSideAction(binding.sideRepl) { showInteractiveRepl() }
+
+        // Direct options
         bindSideAction(binding.sideHistory) { showLocalHistory() }
         bindSideAction(binding.sideExamples) { openExamples() }
-        bindSideAction(binding.sideDeviceProfile) { showDeviceProfileDialog() }
         bindSideAction(binding.sideShare) { shareCode() }
         bindSideAction(binding.sideClear) { clearEditor() }
+        bindSideAction(binding.sideAboutApp) { showAboutAppDialog() }
+
+        // About Us submenu
+        bindSideAction(binding.sideAboutContact) { openContactSupport() }
+        bindSideAction(binding.sideAboutRate) { RatingFeedbackManager.showRatingDialog(this) }
+        bindSideAction(binding.sideAboutShareApp) { shareAppWithFriends() }
+
+        // Privacy & Terms submenu (opens website directly)
+        bindSideAction(binding.sidePrivacyPolicy) {
+            openExternalWebsite("https://pythrowppandtc.blogspot.com/2026/01/pythrowprivacypolicy.html")
+        }
+        bindSideAction(binding.sideTermsConditions) {
+            openExternalWebsite("https://pythrowppandtc.blogspot.com/2026/01/pythrowtremsconditions.html")
+        }
+    }
+
+    private fun openExternalWebsite(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "No browser found to open link", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAboutAppDialog() {
+        val versionName = try {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.13.1"
+        } catch (_: Exception) {
+            "3.13.1"
+        }
+        val runtimeVer = if (PythonExecutor.isInitialized()) {
+            PythonExecutor.getRuntimeVersion()
+        } else {
+            "Python 3.14 (Offline)"
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("About Py Throw")
+            .setMessage(
+                "Py Throw - Python IDE\n\n" +
+                    "App Version: $versionName\n" +
+                    "Runtime: $runtimeVer\n" +
+                    "Developer: Rup's Laboratory\n\n" +
+                    "An offline Python IDE for Android that lets you write, inspect, profile, and run Python directly on your device.\n\n" +
+                    "Highlights:\n" +
+                    "> 100% offline Python execution & REPL\n" +
+                    "> AST diagnostics, dot-completion & symbol rename\n" +
+                    "> Runtime variable explorer & cProfile/memory profiler\n" +
+                    "> Ad-free, no tracking, no data collection\n\n" +
+                    "Learn Python anywhere, anytime!"
+            )
+            .setPositiveButton("OK") { dialog, _ ->
+                dialog.dismiss()
+            }
+            .setCancelable(true)
+            .show()
+    }
+
+    private fun openContactSupport() {
+        val supportEmail = "pythrowsprt@gmail.com"
+        val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:$supportEmail")
+            putExtra(Intent.EXTRA_SUBJECT, "Py Throw App Support")
+        }
+        try {
+            startActivity(Intent.createChooser(emailIntent, "Contact Support"))
+        } catch (_: ActivityNotFoundException) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Contact With Us")
+                .setMessage("Developer: Rup's Laboratory\nSupport Email: $supportEmail")
+                .setPositiveButton("Copy Email") { _, _ ->
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Support Email", supportEmail))
+                    Toast.makeText(this, "Email copied: $supportEmail", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+    }
+
+    private fun shareAppWithFriends() {
+        val shareText = "Check out Py Throw - Offline Python IDE for Android!\nhttps://play.google.com/store/apps/details?id=$packageName"
+        startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Py Throw - Python IDE")
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                },
+                "Share App with Friends"
+            )
+        )
     }
 
     private fun createNewFile() {

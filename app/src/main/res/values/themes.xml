@@ -38,10 +38,22 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
 
+        <item name="colorAccent">@color/app_accent</item>
+        <item name="android:colorAccent">@color/app_accent</item>
+        <item name="colorControlActivated">@color/app_accent</item>
+        <item name="android:colorControlActivated">@color/app_accent</item>
+        <item name="colorControlNormal">@color/app_text_secondary</item>
+        <item name="android:colorControlNormal">@color/app_text_secondary</item>
+        <item name="colorControlHighlight">@color/app_accent_container</item>
+
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.PyThrow.MaterialAlertDialog</item>
         <item name="materialButtonStyle">@style/Widget.PyThrow.MaterialButton</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.PyThrow.MaterialButton.Outlined</item>
         <item name="borderlessButtonStyle">@style/Widget.PyThrow.MaterialButton.Text</item>
+        <item name="radioButtonStyle">@style/Widget.PyThrow.RadioButton</item>
+        <item name="android:radioButtonStyle">@style/Widget.PyThrow.RadioButton</item>
+        <item name="checkboxStyle">@style/Widget.PyThrow.CheckBox</item>
+        <item name="android:checkboxStyle">@style/Widget.PyThrow.CheckBox</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.PyThrow.Sharp</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.PyThrow.Sharp</item>
         <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.PyThrow.Sharp</item>
@@ -70,6 +82,20 @@
 
     <style name="ThemeOverlay.PyThrow.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="backgroundTint">@color/app_surface_elevated</item>
+        <item name="colorPrimary">@color/app_accent</item>
+        <item name="colorSecondary">@color/app_accent</item>
+        <item name="colorAccent">@color/app_accent</item>
+        <item name="android:colorAccent">@color/app_accent</item>
+        <item name="colorControlActivated">@color/app_accent</item>
+        <item name="android:colorControlActivated">@color/app_accent</item>
+        <item name="colorControlNormal">@color/app_text_secondary</item>
+        <item name="android:colorControlNormal">@color/app_text_secondary</item>
+        <item name="android:textColorPrimary">@color/app_text_primary</item>
+        <item name="android:textColorSecondary">@color/app_text_secondary</item>
+        <item name="radioButtonStyle">@style/Widget.PyThrow.RadioButton</item>
+        <item name="android:radioButtonStyle">@style/Widget.PyThrow.RadioButton</item>
+        <item name="checkboxStyle">@style/Widget.PyThrow.CheckBox</item>
+        <item name="android:checkboxStyle">@style/Widget.PyThrow.CheckBox</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.PyThrow.Sharp</item>
         <item name="alertDialogStyle">@style/Widget.PyThrow.AlertDialog</item>
         <item name="materialAlertDialogTitleTextStyle">@style/Widget.PyThrow.MaterialAlertDialogTitle</item>
@@ -110,6 +136,18 @@
 
     <style name="Widget.PyThrow.MaterialAlertDialogBody" parent="MaterialAlertDialog.Material3.Body.Text">
         <item name="android:textColor">@color/app_text_secondary</item>
+    </style>
+
+    <style name="Widget.PyThrow.RadioButton" parent="Widget.Material3.CompoundButton.RadioButton">
+        <item name="buttonTint">@color/selector_control_tint</item>
+        <item name="android:buttonTint">@color/selector_control_tint</item>
+        <item name="android:textColor">@color/app_text_primary</item>
+    </style>
+
+    <style name="Widget.PyThrow.CheckBox" parent="Widget.Material3.CompoundButton.CheckBox">
+        <item name="buttonTint">@color/selector_control_tint</item>
+        <item name="android:buttonTint">@color/selector_control_tint</item>
+        <item name="android:textColor">@color/app_text_primary</item>
     </style>
 
     <style name="Widget.PyThrow.EditText" parent="Widget.AppCompat.EditText">

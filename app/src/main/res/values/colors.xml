@@ -32,7 +32,7 @@
     <color name="md_theme_light_primaryContainer">@color/app_accent_container</color>
     <color name="md_theme_light_onPrimaryContainer">@color/app_text_primary</color>
 
-    <color name="md_theme_light_secondary">@color/app_surface_elevated</color>
+    <color name="md_theme_light_secondary">@color/app_accent</color>
     <color name="md_theme_light_onSecondary">@color/app_text_primary</color>
     <color name="md_theme_light_secondaryContainer">@color/app_surface_variant</color>
     <color name="md_theme_light_onSecondaryContainer">@color/app_text_secondary</color>
@@ -62,7 +62,7 @@
     <color name="md_theme_dark_primaryContainer">@color/app_accent_container</color>
     <color name="md_theme_dark_onPrimaryContainer">@color/app_text_primary</color>
 
-    <color name="md_theme_dark_secondary">@color/app_surface_elevated</color>
+    <color name="md_theme_dark_secondary">@color/app_accent</color>
     <color name="md_theme_dark_onSecondary">@color/app_text_primary</color>
     <color name="md_theme_dark_secondaryContainer">@color/app_surface_variant</color>
     <color name="md_theme_dark_onSecondaryContainer">@color/app_text_secondary</color>

@@ -115,7 +115,10 @@ object SoraEditorManager {
                 "theme_dark.json",
                 null
             )
-            ThemeRegistry.getInstance().loadTheme(ThemeModel(themeSource, THEME_NAME))
+            val themeModel = ThemeModel(themeSource, THEME_NAME).apply {
+                setDark(true)
+            }
+            ThemeRegistry.getInstance().loadTheme(themeModel)
             ThemeRegistry.getInstance().setTheme(THEME_NAME)
 
             GrammarRegistry.getInstance().loadGrammars("textmate/languages.json")
@@ -163,6 +166,8 @@ object SoraEditorManager {
             props.autoIndent = isAutoIndentEnabled
             props.symbolPairAutoCompletion = true
             props.deleteMultiSpaces = 4
+            props.highlightMatchingDelimiters = false
+            props.boldMatchingDelimiters = false
 
             // Apply theme
             applyTheme(this)
@@ -451,19 +456,53 @@ object SoraEditorManager {
         }
     }
 
+    private class PyThrowTextMateColorScheme(
+        themeRegistry: ThemeRegistry,
+        themeModel: ThemeModel
+    ) : TextMateColorScheme(themeRegistry, themeModel) {
+        override fun applyDefault() {
+            super.applyDefault()
+            applyPyThrowUiOverrides(this)
+        }
+    }
+
     /**
      * Applies the dark color scheme to the editor.
      */
     fun applyTheme(editor: CodeEditor) {
         try {
             if (isTextMateInitialized) {
-                editor.colorScheme = TextMateColorScheme.create(ThemeRegistry.getInstance())
+                val registry = ThemeRegistry.getInstance()
+                editor.colorScheme = PyThrowTextMateColorScheme(registry, registry.currentThemeModel)
             } else {
                 applyFallbackColorScheme(editor)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Falling back to default color scheme: ${e.message}")
             applyFallbackColorScheme(editor)
+        }
+    }
+
+    private fun applyPyThrowUiOverrides(scheme: EditorColorScheme) {
+        scheme.apply {
+            setColor(EditorColorScheme.SELECTION_INSERT, 0xFF66C8FF.toInt())
+            setColor(EditorColorScheme.SELECTION_HANDLE, 0xFF4D9DFF.toInt())
+            setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_FOREGROUND, 0xFFC9D1D9.toInt())
+            setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_BACKGROUND, 0x00000000)
+            setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_UNDERLINE, 0x00000000)
+            setColor(EditorColorScheme.TEXT_SELECTED, 0x00000000)
+            setColor(EditorColorScheme.UNDERLINE, 0xFF4D9DFF.toInt())
+            setColor(EditorColorScheme.COMPLETION_WND_BACKGROUND, 0xFF1E242C.toInt())
+            setColor(EditorColorScheme.COMPLETION_WND_CORNER, 0xFF334050.toInt())
+            setColor(EditorColorScheme.COMPLETION_WND_ITEM_CURRENT, 0xFF23384F.toInt())
+            setColor(EditorColorScheme.COMPLETION_WND_TEXT_PRIMARY, 0xFFF3F5F7.toInt())
+            setColor(EditorColorScheme.COMPLETION_WND_TEXT_SECONDARY, 0xFFB7C0CA.toInt())
+            setColor(EditorColorScheme.TEXT_ACTION_WINDOW_BACKGROUND, 0xFF1E242C.toInt())
+            setColor(EditorColorScheme.TEXT_ACTION_WINDOW_ICON_COLOR, 0xFFF3F5F7.toInt())
+            setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_BACKGROUND, 0xFF1E242C.toInt())
+            setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_BRIEF_MSG, 0xFFF3F5F7.toInt())
+            setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_DETAILED_MSG, 0xFFB7C0CA.toInt())
+            setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_ACTION, 0xFF4D9DFF.toInt())
         }
     }
 
@@ -474,13 +513,12 @@ object SoraEditorManager {
             setColor(EditorColorScheme.LINE_NUMBER, 0xFF8C98A7.toInt())
             setColor(EditorColorScheme.LINE_NUMBER_CURRENT, 0xFFF3F5F7.toInt())
             setColor(EditorColorScheme.CURRENT_LINE, 0xFF1E242C.toInt())
-            setColor(EditorColorScheme.SELECTION_INSERT, 0xFF66C8FF.toInt())
-            setColor(EditorColorScheme.SELECTION_HANDLE, 0xFF66C8FF.toInt())
             setColor(EditorColorScheme.SELECTED_TEXT_BACKGROUND, 0xFF23384F.toInt())
             setColor(EditorColorScheme.TEXT_NORMAL, 0xFFF3F5F7.toInt())
             setColor(EditorColorScheme.KEYWORD, 0xFFC47CFF.toInt())
             setColor(EditorColorScheme.COMMENT, 0xFF7C8C9F.toInt())
             setColor(EditorColorScheme.LITERAL, 0xFF8FD38A.toInt())
+            applyPyThrowUiOverrides(this)
         }
     }
 

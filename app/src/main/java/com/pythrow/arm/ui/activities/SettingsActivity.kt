@@ -1,10 +1,7 @@
 package com.pythrow.arm.ui.activities
 
-import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
-import android.util.Log
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -13,7 +10,6 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pythrow.arm.databinding.ActivitySettingsBinding
 import com.pythrow.arm.utils.PreferencesManager
-import com.pythrow.arm.utils.PythonExecutor
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -50,17 +46,12 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupToolbar() {
-        binding.btnPrivacy.setOnClickListener {
-            try {
-                startActivity(Intent(this, PrivacyPolicyActivity::class.java))
-            } catch (e: Exception) {
-                Log.e("SettingsActivity", "Error opening Privacy Policy: ${e.message}")
-                Toast.makeText(this, "Error opening Privacy Policy", Toast.LENGTH_SHORT).show()
-            }
-        }
-
         binding.btnBack.setOnClickListener {
             finish()
+        }
+
+        binding.btnResetSettings.setOnClickListener {
+            showResetDialog()
         }
     }
 
@@ -162,14 +153,6 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.cardFontSize.setOnClickListener {
             showFontSizeDialog()
-        }
-
-        binding.btnResetSettings.setOnClickListener {
-            showResetDialog()
-        }
-
-        binding.btnAbout.setOnClickListener {
-            showAboutDialog()
         }
     }
 
@@ -281,41 +264,6 @@ class SettingsActivity : AppCompatActivity() {
                 loadSettings()
             }
             .setNegativeButton("No", null)
-            .show()
-    }
-
-    private fun showAboutDialog() {
-        val versionName = try {
-            @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.13.1"
-        } catch (_: Exception) {
-            "3.13.1"
-        }
-        val runtimeVer = if (PythonExecutor.isInitialized()) {
-            PythonExecutor.getRuntimeVersion()
-        } else {
-            "Python 3.14 (Offline)"
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle("About Py Throw")
-            .setMessage(
-                "Py Throw - Python IDE\n\n" +
-                    "App Version: $versionName\n" +
-                    "Runtime: $runtimeVer\n" +
-                    "Developer: Rup's Laboratory\n\n" +
-                    "An offline Python IDE for Android that lets you write, inspect, profile, and run Python directly on your device.\n\n" +
-                    "Highlights:\n" +
-                    "> 100% offline Python execution & REPL\n" +
-                    "> AST diagnostics, dot-completion & symbol rename\n" +
-                    "> Runtime variable explorer & cProfile/memory profiler\n" +
-                    "> Ad-free, no tracking, no data collection\n\n" +
-                    "Learn Python anywhere, anytime!"
-            )
-            .setPositiveButton("OK") { dialog, _ ->
-                dialog.dismiss()
-            }
-            .setCancelable(true)
             .show()
     }
 }

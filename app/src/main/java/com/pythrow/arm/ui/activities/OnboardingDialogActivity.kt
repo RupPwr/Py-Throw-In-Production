@@ -2,7 +2,9 @@ package com.pythrow.arm.ui.activities
 
 import android.content.Intent
 import android.graphics.Paint
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -65,12 +67,20 @@ class OnboardingDialogActivity : AppCompatActivity() {
     private fun setupLinks() {
         binding.tvTermsLink.paintFlags = binding.tvTermsLink.paintFlags or Paint.UNDERLINE_TEXT_FLAG
         binding.tvTermsLink.setOnClickListener {
-            startActivity(Intent(this, TermsAndConditionsActivity::class.java))
+            openWebsite("https://pythrowppandtc.blogspot.com/2026/01/pythrowtremsconditions.html")
         }
 
         binding.tvPrivacyLink.paintFlags = binding.tvPrivacyLink.paintFlags or Paint.UNDERLINE_TEXT_FLAG
         binding.tvPrivacyLink.setOnClickListener {
-            startActivity(Intent(this, PrivacyPolicyActivity::class.java))
+            openWebsite("https://pythrowppandtc.blogspot.com/2026/01/pythrowprivacypolicy.html")
+        }
+    }
+
+    private fun openWebsite(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "No browser found to open link", Toast.LENGTH_SHORT).show()
         }
     }
 }
