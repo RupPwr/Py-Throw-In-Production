@@ -1,52 +1,88 @@
-# Py Throw — Python Interpreter & Code Editor
+# Py Throw - Offline Python Learning Platform for Android
 
-**Py Throw** is an educational Python interpreter and code editor web application built with React, TypeScript, Tailwind CSS, CodeMirror 6, and an Express + Python 3 execution server.
-
----
-
-## Features
-
-1. **CodeMirror 6 Python Editor**
-   - Custom dark theme matching Py Throw's syntax color palette.
-   - Python keyword and built-in auto-completion suggestions.
-   - Undo/Redo history stack, character counter, and quick-keys symbol toolbar.
-   - Configurable line numbers, auto-indentation, word wrap, and bundled coding fonts (`JetBrains Mono`, `Source Code Pro`, and `Default Monospace`) with bold weight option.
-
-2. **Interactive Python Output Terminal**
-   - Real Python 3 code execution streamed live via Server-Sent Events (SSE).
-   - Interactive `input()` prompt support directly inside the terminal viewport.
-   - Live elapsed execution timer, status indicator, and stop/re-run toggle.
-   - Client- and server-side `SafeCodeExecutor` checks to block excessive memory or CPU operations.
-   - One-click copy output and clear terminal actions.
-
-3. **Workspace File Manager**
-   - Create, open, edit, rename, multi-select, and delete `.py` / `.txt` files stored locally in browser `localStorage`.
-   - Import `.py` and `.txt` files from disk (up to 2 MB) with live debounced search and file statistics.
-
-4. **20 Built-in Python Examples**
-   - Categorized from Beginner to Advanced with relevance-ranked search and Name/Level sorting.
-   - One-click loading directly into the editor.
-
-5. **Onboarding, Settings & Legal Documentation**
-   - Splash screen and first-run Terms & Conditions / Privacy Policy acceptance flow.
-   - Built-in Privacy Policy, Terms & Conditions, About dialog, and local rating/feedback prompt.
+**Py Throw** is an educational, fully offline Python interpreter and code editor application for Android. It is engineered with high performance, memory efficiency, and privacy at its core.
 
 ---
 
-## Development
+## Educational Purpose & Responsible Use
 
+- **Core Mission**: Py Throw is built solely for educational and learning purposes. It provides students, beginners, and developers with a local sandbox environment to practice writing, understanding, and executing Python code.
+- **Lawful & Responsible Use**: Users are required to use the application exclusively for lawful, constructive purposes. The application is never intended, designed, or authorized to cause disruption, harm, unauthorized access, or damage to any system, network, device, or individual.
+- **Privacy by Design**: Py Throw is 100% offline. It does not declare or request the `INTERNET` permission, collects zero personal telemetry, and processes all code locally in-process.
+
+---
+
+## Key Features
+
+1. **Integrated Sora Code Editor:**
+   - TextMate grammar syntax highlighting for Python.
+   - Intelligent auto-completion suggestions.
+   - Undo/Redo history stack with toolbar controls.
+   - Configurable line numbers and auto-indentation.
+   - Character count and dirty state tracking.
+
+2. **Termux Native Terminal Integration:**
+   - Embedded `TerminalView` with ANSI escape sequence support and true dark mode terminal aesthetics.
+   - Direct native keyboard input support for Python `input()` and interactive programs.
+   - Real-time execution status badge and runtime elapsed timer.
+   - Play/Pause toolbar toggle (`ic_run` / `ic_pause`) for re-executing or halting execution.
+   - One-click copy output to system clipboard.
+   - Automatic keyboard focus when waiting for user input.
+
+3. **Chaquopy Python Runtime & Thread Control:**
+   - Powered by Chaquopy 17.0.0 with Python 3.13 runtime.
+   - Thread-level asynchronous cancellation using `ctypes.pythonapi.PyThreadState_SetAsyncExc`.
+   - Multiplexed output stream registry with UUID session tracking to prevent output mixing between runs.
+   - Safety checks via `SafeCodeExecutor` for preventing runaway CPU and memory allocations.
+
+4. **Storage & File Management:**
+   - Secure directory selection using Android Storage Access Framework (SAF).
+   - Asynchronous, buffered file I/O operations on Kotlin Coroutines `Dispatchers.IO`.
+   - 2MB file size guard to protect against memory exhaustion.
+   - File search, sorting, creation, rename, duplicate, delete, and import support.
+
+5. **20+ Built-in Python Learning Examples:**
+   - Categorized from Beginner to Advanced with tag-based relevance search.
+   - Direct loading into the editor.
+
+6. **100% Privacy & Security:**
+   - Zero internet permissions required (`android.permission.INTERNET` is not declared).
+   - No tracking, telemetry, or third-party ad SDKs.
+   - All code is executed locally in-process on the user's device.
+
+---
+
+## Technical Specifications
+
+- **Min SDK:** 24 (Android 7.0 Nougat)
+- **Target / Compile SDK:** 36 (Android 15 / 16)
+- **NDK Version:** 28.0.12433566
+- **Architecture ABIs:** `arm64-v8a`, `x86_64` (16 KB Page Alignment compliant)
+- **Languages:** Kotlin 1.9.24, Java 17, Python 3.13
+- **Primary Dependencies:**
+  - `io.github.Rosemoe.sora-editor:editor:0.23.6`
+  - `com.github.Termux.termux-app:terminal-view:v0.118.0`
+  - `com.chaquo.python:target:17.0.0`
+  - `com.google.android.material:material:1.13.0-alpha06`
+  - `androidx.core:core-ktx:1.13.1`
+
+---
+
+## Building the Project
+
+### Debug Build
 ```bash
-npm install
-npm run dev
+./gradlew assembleDebug
 ```
 
-Runs the Express + Vite server on `http://0.0.0.0:3000`.
-
-### Build & Type Check
-
+### Release Build
 ```bash
-npm run lint
-npm run build
+./gradlew assembleRelease
+```
+
+### Running Unit Tests
+```bash
+./gradlew testDebugUnitTest
 ```
 
 ---

@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ==================== APP NAME & DESCRIPTION ==================== -->
+    <string name="app_name">Py Throw</string>
+    <string name="app_tagline">Learn Python Anywhere, Anytime</string>
+    <string name="app_description">A fully offline Python interpreter for learning</string>
+
+    <!-- ==================== ACTIVITY TITLES ==================== -->
+    <string name="main_activity_title">Python Editor</string>
+    <string name="file_manager_title">File Manager</string>
+    <string name="examples_title">Python Examples</string>
+    <string name="settings_title">Settings</string>
+    <string name="splash_title">Python Interpreter</string>
+
+    <!-- ==================== SPLASH SCREEN ==================== -->
+    <string name="splash_tagline">Learn Python Anywhere, Anytime</string>
+    <string name="splash_version">v3.13.1</string>
+    <string name="splash_info">Offline Python Learning Platform</string>
+    <string name="splash_loading_initializing">Initializing...</string>
+    <string name="splash_loading_python">Loading Python Runtime</string>
+    <string name="splash_loading_filesystem">Preparing File System</string>
+    <string name="splash_loading_ui">Setting up UI</string>
+    <string name="splash_loading_ready">Ready!</string>
+
+    <!-- ==================== EDITOR SCREEN ==================== -->
+    <string name="editor_label">Code Editor</string>
+    <string name="console_label">Output</string>
+    <string name="editor_hint">Enter your Python code here...</string>
+    <string name="console_ready">Ready to code! Click RUN to execute.</string>
+
+    <!-- ==================== BUTTON LABELS ==================== -->
+    <string name="btn_run">Run</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_clear">Clear</string>
+    <string name="btn_save">Save</string>
+    <string name="btn_new">New</string>
+    <string name="btn_open">Open</string>
+    <string name="btn_delete">Delete</string>
+    <string name="btn_back">Back</string>
+    <string name="btn_files">Files</string>
+    <string name="btn_examples">Examples</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_refresh">Refresh</string>
+    <string name="btn_import">Import</string>
+    <string name="btn_delete_all">Delete All</string>
+    <string name="btn_create_new">New</string>
+    <string name="btn_about">About</string>
+    <string name="btn_privacy">Privacy</string>
+    <string name="btn_reset">Reset</string>
+    <string name="btn_copy_output">Copy</string>
+    <string name="btn_back_to_editor">Back to Editor</string>
+    <string name="btn_clear_output">Clear</string>
+
+    <!-- ==================== FILE MANAGER ==================== -->
+    <string name="file_manager_icon">File Manager Icon</string>
+    <string name="file_manager_search_hint">Search files...</string>
+    <string name="file_manager_empty">No Python files found\n\nCreate a new file or import one</string>
+    <string name="file_manager_empty_hint">Use the buttons below to create or manage files</string>
+    <string name="file_count_label">Files</string>
+    <string name="file_size_label">Size</string>
+
+    <!-- ==================== FILE OPERATIONS ==================== -->
+    <string name="file_created">File created</string>
+    <string name="file_saved">File saved: %s</string>
+    <string name="file_deleted">File deleted</string>
+    <string name="file_renamed">File renamed to %s.py</string>
+    <string name="file_duplicated">File duplicated: %s</string>
+    <string name="file_imported">File imported successfully</string>
+    <string name="file_exported">File exported to backups</string>
+    <string name="file_exists">File already exists!</string>
+    <string name="file_save_failed">Save failed: %s</string>
+    <string name="file_delete_failed">Failed to delete file</string>
+    <string name="file_rename_failed">Failed to rename file</string>
+    <string name="file_empty">Code editor is empty!</string>
+
+    <!-- ==================== DIALOGS & CONFIRMATIONS ==================== -->
+    <string name="dialog_new_file">New File</string>
+    <string name="dialog_save_file">Save File</string>
+    <string name="dialog_delete_file">Delete File</string>
+    <string name="dialog_rename_file">Rename File</string>
+    <string name="dialog_delete_all">Delete All Files</string>
+    <string name="dialog_import_file">Import File</string>
+
+    <string name="confirm_save_before_new">Save current file before creating new?</string>
+    <string name="confirm_delete">Are you sure you want to delete %s?</string>
+    <string name="confirm_delete_all">Are you sure you want to delete ALL Python files? This cannot be undone!</string>
+    <string name="confirm_reset_settings">Are you sure you want to reset all settings to default?</string>
+
+    <string name="dialog_save">Save</string>
+    <string name="dialog_dont_save">Don\'t Save</string>
+    <string name="dialog_delete">Delete</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_ok">OK</string>
+    <string name="dialog_rename">Rename</string>
+
+    <string name="dialog_enter_filename">Enter file name:</string>
+    <string name="dialog_enter_new_name">Enter new name:</string>
+    <string name="filename_hint">filename.py</string>
+
+    <!-- ==================== EXAMPLES ==================== -->
+    <string name="examples_title_screen">Python Examples</string>
+    <string name="examples_search_hint">Search examples...</string>
+    <string name="examples_info">20 examples • Beginner to Advanced</string>
+    <string name="examples_empty">No examples found\n\nTry a different search</string>
+    <string name="examples_empty_hint">Click on any example to load it in the editor</string>
+
+    <string name="examples_level_beginner">Beginner</string>
+    <string name="examples_level_intermediate">Intermediate</string>
+    <string name="examples_level_advanced">Advanced</string>
+
+    <!-- ==================== SETTINGS ==================== -->
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_editor">Editor Settings</string>
+    <string name="settings_font">Font Size</string>
+    <string name="settings_about">Other</string>
+
+    <string name="setting_dark_mode">Dark Mode</string>
+    <string name="setting_dark_mode_desc">Use dark theme for comfortable viewing</string>
+
+    <string name="setting_syntax">Syntax Highlighting</string>
+    <string name="setting_syntax_desc">Colorize keywords and strings</string>
+
+    <string name="setting_suggest_keywords">Keyword Suggestions</string>
+    <string name="setting_suggest_keywords_desc">Display keyword suggestions popup while typing</string>
+
+    <string name="setting_line_numbers">Line Numbers</string>
+    <string name="setting_line_numbers_desc">Show line numbers in editor</string>
+
+    <string name="setting_auto_indent">Auto Indent</string>
+    <string name="setting_auto_indent_desc">Auto-indent code blocks</string>
+
+    <string name="setting_word_wrap">Enable Word Wrap</string>
+    <string name="setting_word_wrap_desc">Wrap long lines to fit on screen</string>
+
+    <string name="setting_coding_font">Coding Font</string>
+    <string name="setting_font_bold">Monospace Font Bold</string>
+    <string name="setting_font_bold_desc">Make editor code text bolder for enhanced readability</string>
+    <string name="dialog_select_font">Select Coding Font</string>
+
+    <string name="setting_show_execution_time">Show Execution Time</string>
+    <string name="setting_show_execution_time_desc">Display program execution duration on output screen</string>
+
+    <string name="setting_show_quick_keys">Show Quick Keys Toolbar</string>
+    <string name="setting_show_quick_keys_desc">Display coding symbols toolbar above mobile keyboard</string>
+
+    <string name="setting_font_size">Font Size</string>
+    <string name="setting_font_increase">Increase</string>
+    <string name="setting_font_decrease">Decrease</string>
+    <string name="setting_font_min_reached">Minimum font size reached</string>
+    <string name="setting_font_max_reached">Maximum font size reached</string>
+
+    <!-- ==================== MESSAGES ==================== -->
+    <string name="msg_dark_mode_on">Dark mode ON</string>
+    <string name="msg_light_mode_on">Light mode ON</string>
+    <string name="msg_syntax_on">Syntax highlight ON</string>
+    <string name="msg_syntax_off">Syntax highlight OFF</string>
+    <string name="msg_line_numbers_on">Line numbers ON</string>
+    <string name="msg_line_numbers_off">Line numbers OFF</string>
+    <string name="msg_auto_indent_on">Auto indent ON</string>
+    <string name="msg_auto_indent_off">Auto indent OFF</string>
+    <string name="msg_word_wrap_on">Word wrap ON</string>
+    <string name="msg_word_wrap_off">Word wrap OFF</string>
+    <string name="msg_settings_reset">Settings reset to default</string>
+    <string name="msg_files_refreshed">Files refreshed</string>
+    <string name="msg_all_files_deleted">All files deleted</string>
+    <string name="msg_new_file_created">New file created</string>
+    <string name="msg_already_running">Code is already running...</string>
+    <string name="msg_execution_stopped">Execution stopped by user</string>
+
+    <!-- ==================== EXECUTION & CONSOLE ==================== -->
+    <string name="exec_executing">Executing...</string>
+    <string name="exec_success">Output:</string>
+    <string name="exec_no_output">Executed successfully (no output)</string>
+    <string name="exec_error">ERROR: Execution Failed</string>
+    <string name="exec_timeout">ERROR: Code execution timeout!\n\nPossible infinite loop detected.\nExecution was stopped.</string>
+    <string name="exec_error_type">Error Type:</string>
+    <string name="exec_error_message">Message:</string>
+    <string name="exec_check_code">Please check your code and try again.</string>
+
+    <string name="console_error_color">#D32F2F</string>
+    <string name="console_success_color">#2E7D32</string>
+    <string name="console_warning_color">#F57F17</string>
+    <string name="console_info_color">#1976D2</string>
+
+    <!-- ==================== ERROR MESSAGES ==================== -->
+    <string name="error_failed_to_edit">Failed to edit file: %s</string>
+    <string name="error_failed_to_share">Failed to share file: %s</string>
+    <string name="error_failed_to_duplicate">Failed to duplicate file: %s</string>
+    <string name="error_name_empty">Name cannot be empty</string>
+    <string name="error_invalid_number">Please enter a valid number!</string>
+
+    <!-- ==================== ABOUT & PRIVACY ==================== -->
+    <string name="about_title">About</string>
+    <string name="about_text">Python Interpreter\n\nVersion: 3.13.1\n\nA fully offline Python interpreter for Android students.\n\nFeatures:\n• Offline code execution\n• No internet required\n• Light &amp; Dark theme\n• 20+ built-in examples\n• File management\n• Settings customization\n\nPowered by:\n• Kotlin\n• AndroidX\n• Chaquopy (Python Runtime)\n• Material Design 3\n\n© 2026 Rup\'s Laboratory\nAll rights reserved.</string>
+
+    <string name="privacy_title">Privacy Policy</string>
+    <string name="privacy_text">Privacy Policy\n\nThis application respects your privacy.\n\nData Collection:\n• NO data is collected\n• NO personal information is tracked\n• NO internet connection is required\n• NO ads or third-party trackers\n\nStorage:\n• All files are stored locally on your device\n• You have full control over your files\n• Files are NOT uploaded anywhere\n\nThird-Party Libraries:\n• Chaquopy: Embedded offline Python runtime\n• Sora Editor: Local syntax highlighting &amp; editor\n• Termux Terminal: Local terminal emulation &amp; output\n• AndroidX &amp; Material: Google standard UI\nAll libraries execute strictly in-process with zero telemetry or network transmission.\n\nPermissions:\n• Read/Write storage: To save and load Python files\n• No internet permission\n\nPython Execution:\n• All code runs locally on your device\n• No code is sent to external servers\n\nContact:\nIf you have any privacy concerns, please contact us.\n\nLast Updated: August 2026</string>
+
+    <!-- ==================== VERSION INFO ==================== -->
+    <string name="version_info">Version 3.13.1</string>
+
+    <!-- ==================== CONTENT DESCRIPTIONS ==================== -->
+    <string name="desc_save_file">Save File</string>
+    <string name="desc_new_file">New File</string>
+    <string name="desc_import_file">Import File</string>
+    <string name="desc_logo">Python Interpreter Logo</string>
+
+    <!-- ==================== EMPTY STATES ==================== -->
+    <string name="empty_no_files">No Python files found\n\nCreate a new file or import one</string>
+    <string name="empty_no_examples">No examples found\n\nTry a different search or filter</string>
+
+    <!-- ==================== TIPS & HINTS ==================== -->
+    <string name="tip_click_example">Click on any example to load it in the editor</string>
+    <string name="tip_use_buttons">Use the buttons to create or manage files</string>
+    <string name="tip_offline_only">All code executes offline on your device</string>
+
+    <!-- ==================== KEYBOARD & INPUT ==================== -->
+    <string name="ime_action_label">Execute Code</string>
+
+    <!-- ==================== PERMISSIONS ==================== -->
+    <string name="permission_storage">Storage permission is required to save and load Python files</string>
+
+    <!-- ==================== ACCESSIBILITY ==================== -->
+    <string name="acc_editor_code">Code editor for writing Python code</string>
+    <string name="acc_console_output">Console output area showing execution results</string>
+    <string name="acc_run_button">Run the Python code</string>
+    <string name="acc_stop_button">Stop the running code</string>
+    <string name="acc_clear_button">Clear the console output</string>
+
+    <!-- ==================== OUTPUT SCREEN ==================== -->
+    <string name="output_title">Output</string>
+    <string name="status_successful">Execution Successful</string>
+    <string name="status_failed">Execution Failed</string>
+    <string name="execution_time">Time: %s seconds</string>
+
+    <string name="back">Back</string>
+    <string name="privacy_policy">Privacy Policy</string>
+    <string name="terms_and_conditions">Terms &amp; Conditions</string>
+    <string name="languages">Languages</string>
+    <string name="developed_by">Developed by: Rup\'s Laboratory</string>
+    <string name="languages_support">Multi-Language Support</string>
+    <string name="view_terms_conditions">View Terms &amp; Conditions</string>
+    <string name="view_privacy_policy">View Privacy Policy</string>
+    <string name="last_updated">Last Updated: August 2026</string>
+    <string name="copyright">© 2026 Rup\'s Laboratory. All rights reserved.</string>
+
+</resources>

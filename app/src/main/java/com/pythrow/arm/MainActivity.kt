@@ -1,0 +1,738 @@
+package com.pythrow.arm
+
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.pythrow.arm.core.AppOptimizer
+import com.pythrow.arm.core.BatteryOptimizer
+import com.pythrow.arm.databinding.ActivityMainBinding
+import com.pythrow.arm.editor.SoraEditorManager
+import com.pythrow.arm.ui.activities.ExamplesActivity
+import com.pythrow.arm.ui.activities.FileManagerActivity
+import com.pythrow.arm.ui.activities.OutputActivity
+import com.pythrow.arm.ui.activities.SettingsActivity
+import com.pythrow.arm.utils.FileUtils
+import com.pythrow.arm.utils.PreferencesManager
+import com.pythrow.arm.utils.PythonExecutor
+import com.pythrow.arm.utils.RatingFeedbackManager
+import io.github.rosemoe.sora.event.ContentChangeEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var prefs: SharedPreferences
+    private lateinit var fileUtils: FileUtils
+
+    private var currentTextSize = 13f
+
+    private var isEditingFile = false
+    private var editingFileName: String? = null
+    private var hasUnsavedChanges = false
+    private var lastSavedContent = ""
+
+    private val charCountDebounceKey = "main_char_count"
+    private var isKeyboardVisible = false
+
+    private val quickKeySymbols = listOf(
+        "+", "-", "*", "/", "%", "=", "==", "!=", "<", ">", "<=", ">=",
+        "&", "|", "^", "~", ":", ",", ".", ";", "(", ")", "[", "]",
+        "{", "}", "#", "_", "\\", "\"", "'", "@"
+    )
+
+    private val folderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            fileUtils.savePythonFolderUri(uri)
+            Toast.makeText(this, "Folder selected successfully", Toast.LENGTH_SHORT).show()
+            saveCode()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        binding = ActivityMainBinding.inflate(layoutInflater)
+
+        setContentView(binding.root)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) || imeInsets.bottom > 0
+
+            binding.toolbar.setPadding(
+                systemBars.left,
+                systemBars.top,
+                systemBars.right,
+                0
+            )
+            val bottomInset = if (imeInsets.bottom > 0) imeInsets.bottom else systemBars.bottom
+            val params = binding.viewBottomInsetSpacer.layoutParams
+            params.height = bottomInset
+            binding.viewBottomInsetSpacer.layoutParams = params
+
+            updateQuickKeysVisibility(isImeVisible)
+            insets
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        })
+
+        prefs = PreferencesManager.editorPreferences(applicationContext)
+        fileUtils = FileUtils(this)
+
+        if (!PythonExecutor.isInitialized()) {
+            PythonExecutor.initialize(applicationContext)
+        }
+
+        BatteryOptimizer.initialize(applicationContext)
+
+        setupEditor()
+        setupQuickKeysToolbar()
+        setupListeners()
+        loadSettings()
+        handleIntentData(savedInstanceState == null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntentData(false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadSettings()
+        RatingFeedbackManager.onActivityResumed(this)
+        RatingFeedbackManager.checkAndPromptIfNeeded(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        RatingFeedbackManager.onActivityPaused(this)
+    }
+
+    private fun setupEditor() {
+        val autoIndentEnabled = prefs.getBoolean(
+            PreferencesManager.KEY_AUTO_INDENT,
+            PreferencesManager.DEFAULT_AUTO_INDENT
+        )
+        SoraEditorManager.setupEditor(
+            editor = binding.editor,
+            context = this,
+            textSizeSp = currentTextSize,
+            isAutoIndentEnabled = autoIndentEnabled
+        )
+
+        binding.editor.subscribeAlways(ContentChangeEvent::class.java) {
+            AppOptimizer.smartDebounce(charCountDebounceKey, 150) {
+                updateCharCount()
+            }
+            val currentContent = binding.editor.text.toString()
+            updateDirtyState(currentContent)
+            updateUndoRedoButtons()
+        }
+        updateUndoRedoButtons()
+    }
+
+    private fun setupQuickKeysToolbar() {
+        binding.quickKeysContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        val minWidthPx = (38 * density).toInt()
+        val padHPx = (10 * density).toInt()
+        val padVPx = (6 * density).toInt()
+        val marginPx = (3 * density).toInt()
+
+        for (symbol in quickKeySymbols) {
+            val keyView = TextView(this).apply {
+                text = symbol
+                textSize = 16f
+                typeface = Typeface.MONOSPACE
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_smooth_white))
+                gravity = Gravity.CENTER
+                minWidth = minWidthPx
+                setPadding(padHPx, padVPx, padHPx, padVPx)
+                isFocusable = false
+                isFocusableInTouchMode = false
+                setBackgroundResource(R.drawable.bg_quick_key_item)
+                setOnClickListener {
+                    insertSymbolToEditor(symbol)
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = marginPx
+                marginEnd = marginPx
+            }
+            binding.quickKeysContainer.addView(keyView, lp)
+        }
+    }
+
+    private fun insertSymbolToEditor(symbol: String) {
+        try {
+            binding.editor.insertText(symbol, symbol.length)
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Error inserting symbol: ${e.message}", e)
+            val cursor = binding.editor.cursor
+            if (cursor.isSelected) {
+                binding.editor.text.replace(
+                    cursor.leftLine, cursor.leftColumn,
+                    cursor.rightLine, cursor.rightColumn,
+                    symbol
+                )
+            } else {
+                binding.editor.text.insert(cursor.leftLine, cursor.leftColumn, symbol)
+            }
+        }
+    }
+
+    private fun updateQuickKeysVisibility(isImeVisible: Boolean = isKeyboardVisible) {
+        isKeyboardVisible = isImeVisible
+        val isQuickKeysEnabled = prefs.getBoolean(
+            PreferencesManager.KEY_SHOW_QUICK_KEYS,
+            PreferencesManager.DEFAULT_SHOW_QUICK_KEYS
+        )
+        binding.layoutQuickKeys.visibility = if (isQuickKeysEnabled && isImeVisible) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+    }
+
+    private fun setupListeners() {
+        // Run Button on Top Bar
+        binding.btnRun.setOnClickListener {
+            val code = binding.editor.text.toString().trim()
+            if (code.isEmpty()) {
+                Toast.makeText(this, "Enter Python code first!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            val currentName = if (isEditingFile && !editingFileName.isNullOrEmpty()) {
+                editingFileName!!
+            } else {
+                binding.toolbarFileName.text?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown"
+            }
+
+            startActivity(
+                Intent(this, OutputActivity::class.java).apply {
+                    putExtra("code", code)
+                    putExtra("file_name", currentName)
+                }
+            )
+        }
+
+        binding.btnUndo.setOnClickListener {
+            if (binding.editor.canUndo()) {
+                binding.editor.undo()
+                updateUndoRedoButtons()
+            } else {
+                Toast.makeText(this, "Nothing to undo", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.btnRedo.setOnClickListener {
+            if (binding.editor.canRedo()) {
+                binding.editor.redo()
+                updateUndoRedoButtons()
+            } else {
+                Toast.makeText(this, "Nothing to redo", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.btnMenu.setOnClickListener {
+            showMenuFast()
+        }
+    }
+
+    private fun loadSettings() {
+        loadLanguageSettings()
+        loadLineNumbersSettings()
+        loadAutoIndentSettings()
+        loadWordWrapSettings()
+        loadFontSettings()
+        updateQuickKeysVisibility()
+    }
+
+    private fun loadLanguageSettings() {
+        val syntaxEnabled = prefs.getBoolean(
+            PreferencesManager.KEY_SYNTAX_HIGHLIGHT,
+            PreferencesManager.DEFAULT_SYNTAX_HIGHLIGHT
+        )
+        val autoCompleteEnabled = prefs.getBoolean(
+            PreferencesManager.KEY_SUGGEST_KEYWORDS,
+            PreferencesManager.DEFAULT_SUGGEST_KEYWORDS
+        )
+        val autoIndentEnabled = prefs.getBoolean(
+            PreferencesManager.KEY_AUTO_INDENT,
+            PreferencesManager.DEFAULT_AUTO_INDENT
+        )
+
+        SoraEditorManager.configureLanguage(
+            editor = binding.editor,
+            fileName = editingFileName,
+            isSyntaxHighlightEnabled = syntaxEnabled,
+            isAutoCompleteEnabled = autoCompleteEnabled,
+            isAutoIndentEnabled = autoIndentEnabled
+        )
+    }
+
+    private fun loadLineNumbersSettings() {
+        val enabled = prefs.getBoolean(
+            PreferencesManager.KEY_LINE_NUMBERS,
+            PreferencesManager.DEFAULT_LINE_NUMBERS
+        )
+        binding.editor.isLineNumberEnabled = enabled
+    }
+
+    private fun loadAutoIndentSettings() {
+        val enabled = prefs.getBoolean(
+            PreferencesManager.KEY_AUTO_INDENT,
+            PreferencesManager.DEFAULT_AUTO_INDENT
+        )
+        SoraEditorManager.applyAutoIndent(binding.editor, enabled)
+    }
+
+    private fun loadWordWrapSettings() {
+        val enabled = prefs.getBoolean(
+            PreferencesManager.KEY_WORD_WRAP,
+            PreferencesManager.DEFAULT_WORD_WRAP
+        )
+        binding.editor.isWordwrap = enabled
+    }
+
+    private fun loadFontSettings() {
+        val fontFamily = prefs.getString(
+            PreferencesManager.KEY_FONT_FAMILY,
+            PreferencesManager.DEFAULT_FONT_FAMILY
+        ) ?: PreferencesManager.DEFAULT_FONT_FAMILY
+        val isBold = prefs.getBoolean(
+            PreferencesManager.KEY_FONT_BOLD,
+            PreferencesManager.DEFAULT_FONT_BOLD
+        )
+        SoraEditorManager.applyFont(binding.editor, this, fontFamily, isBold)
+    }
+
+    private fun updateSaveButtonState() {
+        // Save action is located in the top-right overflow menu
+    }
+
+    private fun updateUndoRedoButtons() {
+        val canUndo = binding.editor.canUndo()
+        val canRedo = binding.editor.canRedo()
+        binding.btnUndo.isEnabled = canUndo
+        binding.btnUndo.alpha = if (canUndo) 1.0f else 0.4f
+        binding.btnRedo.isEnabled = canRedo
+        binding.btnRedo.alpha = if (canRedo) 1.0f else 0.4f
+    }
+
+    private fun showMenuFast() {
+        val popup = androidx.appcompat.widget.PopupMenu(this, binding.btnMenu)
+        popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
+        popup.setOnMenuItemClickListener { menuItem ->
+            when (menuItem.itemId) {
+                R.id.menu_save -> saveCode()
+                R.id.menu_new -> createNewFile()
+                R.id.menu_files -> openFileManager()
+                R.id.menu_examples -> openExamples()
+                R.id.menu_settings -> openSettings()
+                R.id.menu_share -> shareCode()
+                R.id.menu_clear -> clearEditor()
+                else -> return@setOnMenuItemClickListener false
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun createNewFile() {
+        if (!fileUtils.isFolderSelected()) {
+            Toast.makeText(this, "Please select a folder first by saving a file", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val editText = EditText(this).apply { hint = "Enter filename" }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("New File")
+            .setMessage("Enter filename (without .py)")
+            .setView(editText)
+            .setPositiveButton("Create") { _, _ ->
+                val fileName = editText.text.toString().trim()
+                if (fileName.isEmpty()) {
+                    Toast.makeText(this, "Filename cannot be empty", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+
+                val fullFileName = if (fileName.endsWith(".py")) fileName else "$fileName.py"
+                lifecycleScope.launch {
+                    try {
+                        val newFile = fileUtils.createNewFile(fullFileName)
+                        if (newFile != null) {
+                            isEditingFile = true
+                            editingFileName = fullFileName
+                            binding.editor.setText("")
+                            lastSavedContent = ""
+                            hasUnsavedChanges = false
+                            updateSaveButtonState()
+                            updateToolbarFileName()
+                            updateCharCount()
+                            loadLanguageSettings()
+                            updateUndoRedoButtons()
+                            Toast.makeText(this@MainActivity, "File created", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(this@MainActivity, "Failed to create file", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun shareCode() {
+        val code = binding.editor.text.toString()
+        if (code.isEmpty()) {
+            Toast.makeText(this, "No code to share!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, code)
+                    putExtra(Intent.EXTRA_SUBJECT, "Python Code from Py Throw")
+                },
+                "Share Code"
+            )
+        )
+    }
+
+    private fun openFileManager() {
+        startActivity(Intent(this, FileManagerActivity::class.java))
+    }
+
+    private fun saveCode() {
+        val code = binding.editor.text.toString()
+        if (code.isEmpty()) {
+            Toast.makeText(this, "No code to save!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (!fileUtils.isFolderSelected()) {
+            folderPickerLauncher.launch(Uri.EMPTY)
+            return
+        }
+
+        editingFileName?.takeIf { isEditingFile }?.let { fileName ->
+            performSaveCode(fileName = fileName, code = code, overwrite = true)
+            return
+        }
+
+        val timestamp = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.getDefault()).format(Date())
+        performSaveCode(fileName = "code_$timestamp.py", code = code, overwrite = false)
+    }
+
+    private fun performSaveCode(fileName: String, code: String, overwrite: Boolean) {
+        lifecycleScope.launch {
+            try {
+                val isSaved = withContext(Dispatchers.IO) {
+                    fileUtils.saveFile(fileName, code)
+                }
+
+                if (isSaved) {
+                    val message = if (isEditingFile && overwrite) {
+                        "File updated: $fileName"
+                    } else {
+                        "Code saved: $fileName"
+                    }
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+
+                    isEditingFile = true
+                    editingFileName = fileName
+                    lastSavedContent = code
+                    hasUnsavedChanges = false
+                    updateSaveButtonState()
+                    updateToolbarFileName()
+                    loadLanguageSettings()
+                } else {
+                    Toast.makeText(this@MainActivity, "Failed to save code", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun openExamples() {
+        startActivity(Intent(this, ExamplesActivity::class.java))
+    }
+
+    private fun openSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java))
+    }
+
+    fun clearEditor() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Clear Editor?")
+            .setMessage("Are you sure you want to clear all code?")
+            .setPositiveButton("Yes") { _, _ ->
+                binding.editor.setText("")
+                lastSavedContent = ""
+                hasUnsavedChanges = false
+                updateSaveButtonState()
+                updateCharCount()
+                updateUndoRedoButtons()
+                Toast.makeText(this, "Editor cleared", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("No", null)
+            .show()
+    }
+
+    private fun handleIntentData(isFreshLaunch: Boolean = false) {
+        val intentAction = intent.action
+        val intentUri = intent.data
+
+        if (intentAction == Intent.ACTION_VIEW && intentUri != null) {
+            openFileFromUri(intentUri)
+            return
+        }
+
+        if (intentAction == Intent.ACTION_SEND) {
+            val uri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (uri != null) {
+                openFileFromUri(uri)
+                return
+            }
+        }
+
+        val exampleCode = intent.getStringExtra("example_code")
+        val fileContent = intent.getStringExtra("file_content")
+        val fileName = intent.getStringExtra("file_name")
+
+        if (!fileName.isNullOrEmpty()) {
+            isEditingFile = true
+            editingFileName = fileName
+        }
+
+        when {
+            !exampleCode.isNullOrEmpty() -> {
+                binding.editor.setText(exampleCode)
+                lastSavedContent = exampleCode
+                hasUnsavedChanges = false
+            }
+
+            fileContent != null -> {
+                binding.editor.setText(fileContent)
+                lastSavedContent = fileContent
+                hasUnsavedChanges = false
+                if (fileContent.isNotEmpty()) {
+                    Toast.makeText(this, "File loaded", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            !fileName.isNullOrEmpty() -> {
+                lifecycleScope.launch {
+                    val content = fileUtils.readFile(fileName).orEmpty()
+                    binding.editor.setText(content)
+                    lastSavedContent = content
+                    hasUnsavedChanges = false
+                    updateSaveButtonState()
+                    updateToolbarFileName()
+                    updateCharCount()
+                    loadLanguageSettings()
+                    updateUndoRedoButtons()
+                }
+            }
+
+            isFreshLaunch -> {
+                binding.editor.setText(DEFAULT_CODE)
+                lastSavedContent = DEFAULT_CODE
+                hasUnsavedChanges = false
+            }
+        }
+
+        updateSaveButtonState()
+        updateToolbarFileName()
+        updateCharCount()
+        loadLanguageSettings()
+        updateUndoRedoButtons()
+        lastSavedContent = binding.editor.text.toString()
+    }
+
+    private fun openFileFromUri(uri: Uri) {
+        lifecycleScope.launch {
+            try {
+                val size = withContext(Dispatchers.IO) { fileUtils.getFileSizeFromUri(uri) }
+                if (size > 0 && size > FileUtils.MAX_FILE_SIZE_FOR_EDITOR) {
+                    Toast.makeText(this@MainActivity, "File size too large", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+
+                val fileName = withContext(Dispatchers.IO) { getFileNameFromUri(uri) }
+                val content = withContext(Dispatchers.IO) { readContentFromUri(uri) }
+
+                if (fileName != null && content != null) {
+                    binding.editor.setText(content)
+                    isEditingFile = true
+                    editingFileName = fileName
+                    lastSavedContent = content
+                    hasUnsavedChanges = false
+                    updateSaveButtonState()
+                    updateToolbarFileName()
+                    updateCharCount()
+                    loadLanguageSettings()
+                    updateUndoRedoButtons()
+                    Toast.makeText(this@MainActivity, "File opened: $fileName", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "Failed to read file", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun getFileNameFromUri(uri: Uri): String? {
+        return try {
+            when (uri.scheme) {
+                "file" -> uri.lastPathSegment
+                "content" -> {
+                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (cursor.moveToFirst() && index >= 0) {
+                            cursor.getString(index)
+                        } else {
+                            uri.lastPathSegment
+                        }
+                    }
+                }
+
+                else -> uri.lastPathSegment
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun readContentFromUri(uri: Uri): String? {
+        return try {
+            fileUtils.readFileFromUriWithLimit(uri, FileUtils.MAX_FILE_SIZE_FOR_EDITOR)
+                .takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun updateCharCount() {
+        val count = binding.editor.text.length
+        binding.textCharCount.text = "$count characters"
+    }
+
+    private fun updateToolbarFileName() {
+        binding.toolbarFileName.text = if (isEditingFile && !editingFileName.isNullOrEmpty()) {
+            editingFileName
+        } else {
+            "Unknown"
+        }
+    }
+
+    private fun updateDirtyState(currentContent: String) {
+        hasUnsavedChanges = currentContent != lastSavedContent
+        updateSaveButtonState()
+    }
+
+    override fun onDestroy() {
+        binding.editor.release()
+        BatteryOptimizer.stopScheduledCleanup()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val DEFAULT_CODE = """import time
+
+
+def display_detailed_time():
+    # 1. Fetch the current epoch time and convert it to a local struct_time object
+    current_epoch_time = time.time()
+    local_time_structure = time.localtime(current_epoch_time)
+
+    # 2. Extract individual components from the struct_time object
+    year = local_time_structure.tm_year          # Year as a 4-digit integer
+    month = local_time_structure.tm_mon          # Month as an integer (1-12)
+    day = local_time_structure.tm_mday           # Day of the month (1-31)
+    hour = local_time_structure.tm_hour          # Hour in 24-hour format (0-23)
+    minute = local_time_structure.tm_min         # Minutes (0-59)
+    second = local_time_structure.tm_sec         # Seconds (0-59)
+
+    # 3. Format specific time elements using strftime
+    day_name = time.strftime("%A", local_time_structure)      # Full weekday name (e.g., Wednesday)
+    month_name = time.strftime("%B", local_time_structure)    # Full month name (e.g., August)
+    am_pm_format = time.strftime("%I:%M:%S %p", local_time_structure) # 12-hour AM/PM string
+
+    # 4. Display the formatted comprehensive time breakdown
+    print("==========================================")
+    print("           SYSTEM TIME REPORT        ")
+    print("==========================================")
+    print(f"Current Day     : {day_name}")
+    print(f"Calendar Date   : {month_name} {day}, {year} ({day:02d}/{month:02d}/{year})")
+    print(f"Standard Time   : {am_pm_format}")
+    print(f"24-Hour Digital : {hour:02d}:{minute:02d}:{second:02d}")
+    print("==========================================")
+
+
+if __name__ == "__main__":
+    display_detailed_time()
+"""
+    }
+}
