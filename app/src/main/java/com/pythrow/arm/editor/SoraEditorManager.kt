@@ -269,6 +269,149 @@ object SoraEditorManager {
         }
     }
 
+    fun indentSelection(editor: CodeEditor, spaces: String = "    "): Boolean {
+        return try {
+            val content = editor.text
+            val cursor = editor.cursor
+            val startLine = cursor.leftLine.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+            val endLine = cursor.rightLine.coerceIn(startLine, (content.lineCount - 1).coerceAtLeast(0))
+
+            content.beginBatchEdit()
+            try {
+                for (lineIdx in startLine..endLine) {
+                    content.insert(lineIdx, 0, spaces)
+                }
+            } finally {
+                content.endBatchEdit()
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Error indenting lines: ${e.message}")
+            false
+        }
+    }
+
+    fun dedentSelection(editor: CodeEditor, maxSpaces: Int = 4): Boolean {
+        return try {
+            val content = editor.text
+            val cursor = editor.cursor
+            val startLine = cursor.leftLine.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+            val endLine = cursor.rightLine.coerceIn(startLine, (content.lineCount - 1).coerceAtLeast(0))
+
+            content.beginBatchEdit()
+            try {
+                for (lineIdx in startLine..endLine) {
+                    val lineStr = content.getLineString(lineIdx)
+                    if (lineStr.startsWith("\t")) {
+                        content.delete(lineIdx, 0, lineIdx, 1)
+                    } else {
+                        var count = 0
+                        while (count < maxSpaces && count < lineStr.length && lineStr[count] == ' ') {
+                            count++
+                        }
+                        if (count > 0) {
+                            content.delete(lineIdx, 0, lineIdx, count)
+                        }
+                    }
+                }
+            } finally {
+                content.endBatchEdit()
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Error dedenting lines: ${e.message}")
+            false
+        }
+    }
+
+    fun insertTab(editor: CodeEditor) {
+        val cursor = editor.cursor
+        if (cursor.isSelected && cursor.leftLine != cursor.rightLine) {
+            indentSelection(editor)
+        } else {
+            val tabStr = "    "
+            if (cursor.isSelected) {
+                editor.text.replace(cursor.leftLine, cursor.leftColumn, cursor.rightLine, cursor.rightColumn, tabStr)
+            } else {
+                editor.text.insert(cursor.leftLine, cursor.leftColumn, tabStr)
+            }
+        }
+    }
+
+    fun insertIndentedSnippet(editor: CodeEditor, template: String, cursorMarker: String = "__CURSOR__") {
+        try {
+            val content = editor.text
+            val cursor = editor.cursor
+            val lineIdx = cursor.leftLine.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+            val currentLine = content.getLineString(lineIdx)
+            val baseIndent = currentLine.takeWhile { it == ' ' || it == '\t' }
+
+            val rawLines = template.replace("\r\n", "\n").split("\n")
+            val indented = rawLines.mapIndexed { index, ln ->
+                if (index == 0) ln else if (ln.isEmpty()) "" else "$baseIndent$ln"
+            }.joinToString("\n")
+
+            val markerOffset = indented.indexOf(cursorMarker)
+            val cleanText = indented.replace(cursorMarker, "")
+
+            val insertLine = cursor.leftLine
+            val insertCol = cursor.leftColumn
+
+            if (cursor.isSelected) {
+                content.replace(cursor.leftLine, cursor.leftColumn, cursor.rightLine, cursor.rightColumn, cleanText)
+            } else {
+                content.insert(insertLine, insertCol, cleanText)
+            }
+
+            if (markerOffset >= 0) {
+                val beforeMarker = cleanText.substring(0, markerOffset)
+                val addedLines = beforeMarker.count { it == '\n' }
+                val targetLine = insertLine + addedLines
+                val targetCol = if (addedLines == 0) {
+                    insertCol + beforeMarker.length
+                } else {
+                    beforeMarker.substringAfterLast('\n').length
+                }
+                editor.setSelection(targetLine, targetCol)
+            }
+            editor.requestFocus()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error inserting snippet: ${e.message}")
+        }
+    }
+
+    fun applyDotCompletion(editor: CodeEditor, label: String, isFunction: Boolean): Boolean {
+        return try {
+            val content = editor.text
+            val cursor = editor.cursor
+            val lineIdx = cursor.leftLine.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+            val lineStr = content.getLineString(lineIdx)
+            val col = cursor.leftColumn.coerceIn(0, lineStr.length)
+
+            val beforeOnLine = lineStr.substring(0, col)
+            val dotPos = beforeOnLine.lastIndexOf('.')
+            if (dotPos < 0) return false
+
+            val replaceStartCol = dotPos + 1
+            val afterCursorChar = if (col < lineStr.length) lineStr[col] else '\u0000'
+            val appendParens = isFunction && afterCursorChar != '('
+            val inserted = if (appendParens) "$label()" else label
+
+            content.replace(lineIdx, replaceStartCol, lineIdx, col, inserted)
+            val targetCol = if (appendParens) {
+                replaceStartCol + inserted.length - 1
+            } else {
+                replaceStartCol + inserted.length
+            }
+            editor.setSelection(lineIdx, targetCol.coerceIn(0, content.getColumnCount(lineIdx)))
+            editor.requestFocus()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Error applying dot completion: ${e.message}")
+            false
+        }
+    }
+
     /**
      * Applies the dark color scheme to the editor.
      */

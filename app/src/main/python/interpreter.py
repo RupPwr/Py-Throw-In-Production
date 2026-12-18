@@ -655,6 +655,61 @@ def repl_eval(statement, workspace_dir=None, reset=False):
         })
 
 
+def _safe_parse_ast_for_completions(source):
+    if not source:
+        return None
+    try:
+        return ast.parse(source)
+    except SyntaxError:
+        lines = source.splitlines()
+        cleaned = []
+        for ln in lines:
+            stripped = ln.rstrip()
+            if stripped.endswith("."):
+                indent = ln[: len(ln) - len(ln.lstrip())]
+                cleaned.append(f"{indent}pass")
+            else:
+                cleaned.append(ln)
+        try:
+            return ast.parse("\n".join(cleaned))
+        except Exception:
+            return None
+    except Exception:
+        return None
+
+
+def _infer_builtin_type_from_expr(expr):
+    if isinstance(expr, ast.Constant):
+        if isinstance(expr.value, str):
+            return str
+        if isinstance(expr.value, float):
+            return float
+        if isinstance(expr.value, int) and not isinstance(expr.value, bool):
+            return int
+    elif isinstance(expr, (ast.JoinedStr,)):
+        return str
+    elif isinstance(expr, (ast.List, ast.ListComp)):
+        return list
+    elif isinstance(expr, (ast.Dict, ast.DictComp)):
+        return dict
+    elif isinstance(expr, (ast.Set, ast.SetComp)):
+        return set
+    elif isinstance(expr, ast.Tuple):
+        return tuple
+    elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name):
+        mapping = {
+            "str": str,
+            "list": list,
+            "dict": dict,
+            "set": set,
+            "tuple": tuple,
+            "int": int,
+            "float": float,
+        }
+        return mapping.get(expr.func.id)
+    return None
+
+
 def get_dot_completions(before_cursor, source="", workspace_dir=None):
     results = []
     seen = set()
@@ -663,56 +718,191 @@ def get_dot_completions(before_cursor, source="", workspace_dir=None):
         return json.dumps(results)
 
     left_part, _, prefix = line_text.rpartition(".")
-    token = ""
+    expr_match = []
     for ch in reversed(left_part):
-        if ch.isalnum() or ch == "_":
-            token = ch + token
+        if ch.isalnum() or ch in ("_", "."):
+            expr_match.append(ch)
         else:
             break
-    if not token:
-        return json.dumps(results)
+    dotted_token = "".join(reversed(expr_match)).strip(".")
+    stripped_left = left_part.rstrip()
 
-    # Resolve alias imports from source AST
-    module_name = token
-    if source:
+    target_obj = None
+    target_label = dotted_token
+    literal_type = None
+
+    if stripped_left.endswith(('"', "'")):
+        literal_type = str
+        target_label = "str"
+    elif stripped_left.endswith("]"):
+        literal_type = list
+        target_label = "list"
+    elif stripped_left.endswith("}"):
+        literal_type = dict
+        target_label = "dict"
+
+    tree = _safe_parse_ast_for_completions(source) if (source and not literal_type) else None
+    import_aliases = {}
+    from_imports = {}
+    var_types = {}
+    class_defs = {}
+
+    if tree is not None:
+        assign_nodes = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname:
+                        import_aliases[alias.asname] = alias.name
+                    else:
+                        top_mod = alias.name.split(".")[0]
+                        import_aliases[top_mod] = top_mod
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                for alias in node.names:
+                    if alias.name != "*":
+                        bound = alias.asname or alias.name
+                        from_imports[bound] = (node.module, alias.name)
+            elif isinstance(node, ast.ClassDef):
+                class_defs[node.name] = node
+            elif isinstance(node, ast.Assign):
+                assign_nodes.append(node)
+
+        for node in assign_nodes:
+            inferred = _infer_builtin_type_from_expr(node.value)
+            class_call = (
+                node.value.func.id
+                if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+                else None
+            )
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name):
+                    if inferred is not None:
+                        var_types[tgt.id] = inferred
+                    elif class_call and class_call in class_defs:
+                        var_types[tgt.id] = class_call
+                    elif class_call and class_call in from_imports:
+                        mod_n, obj_n = from_imports[class_call]
+                        var_types[tgt.id] = ("from_type", mod_n, obj_n)
+
+    if literal_type is not None:
+        target_obj = literal_type
+    elif dotted_token:
+        root_name = dotted_token.split(".")[0]
+        if dotted_token == root_name:
+            if root_name in var_types:
+                hint = var_types[root_name]
+                if isinstance(hint, tuple) and len(hint) == 3 and hint[0] == "from_type":
+                    try:
+                        mod = importlib.import_module(hint[1])
+                        cls_obj = getattr(mod, hint[2], None)
+                        if isinstance(cls_obj, type):
+                            target_obj = cls_obj
+                            target_label = hint[2]
+                    except Exception:
+                        target_obj = None
+                elif isinstance(hint, str) and hint in class_defs:
+                    cls_node = class_defs[hint]
+                    for item in cls_node.body:
+                        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith("_"):
+                            if prefix and not item.name.startswith(prefix):
+                                continue
+                            if item.name not in seen:
+                                seen.add(item.name)
+                                results.append({
+                                    "label": item.name,
+                                    "kind": "function",
+                                    "detail": f"{hint}.{item.name}",
+                                })
+                    return json.dumps(results[:40])
+                else:
+                    target_obj = hint
+                    target_label = getattr(hint, "__name__", root_name)
+            elif root_name in class_defs:
+                cls_node = class_defs[root_name]
+                for item in cls_node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith("_"):
+                        if prefix and not item.name.startswith(prefix):
+                            continue
+                        if item.name not in seen:
+                            seen.add(item.name)
+                            results.append({
+                                "label": item.name,
+                                "kind": "function",
+                                "detail": f"{root_name}.{item.name}",
+                            })
+                return json.dumps(results[:40])
+
+    if target_obj is None and dotted_token:
+        root_name = dotted_token.split(".")[0]
+        remainder = dotted_token.split(".")[1:]
+        abs_ws = os.path.abspath(workspace_dir) if workspace_dir and os.path.isdir(workspace_dir) else None
+        added_ws = False
+        if abs_ws and abs_ws not in sys.path:
+            sys.path.insert(0, abs_ws)
+            added_ws = True
+
         try:
-            tree = ast.parse(source)
-            for node in tree.body:
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        bound = alias.asname or alias.name.split(".")[0]
-                        if bound == token:
-                            module_name = alias.name
+            if root_name in from_imports:
+                mod_name, obj_name = from_imports[root_name]
+                mod = importlib.import_module(mod_name)
+                cur = getattr(mod, obj_name, None)
+                for part in remainder:
+                    cur = getattr(cur, part, None)
+                target_obj = cur
+                target_label = dotted_token
+            else:
+                if root_name in import_aliases:
+                    mapped_root = import_aliases[root_name]
+                    full_mod_name = ".".join([mapped_root] + remainder)
+                else:
+                    full_mod_name = dotted_token
+
+                try:
+                    target_obj = importlib.import_module(full_mod_name)
+                    target_label = full_mod_name
+                except Exception:
+                    base_mod_name = import_aliases.get(root_name, root_name)
+                    cur = importlib.import_module(base_mod_name)
+                    for part in remainder:
+                        cur = getattr(cur, part, None)
+                        if cur is None:
+                            break
+                    target_obj = cur
+                    target_label = dotted_token
+        except Exception:
+            target_obj = None
+        finally:
+            if added_ws and abs_ws in sys.path:
+                try:
+                    sys.path.remove(abs_ws)
+                except ValueError:
+                    pass
+
+    if target_obj is not None:
+        try:
+            for attr in dir(target_obj):
+                if attr.startswith("_"):
+                    continue
+                if prefix and not attr.lower().startswith(prefix.lower()):
+                    continue
+                if attr in seen:
+                    continue
+                seen.add(attr)
+                try:
+                    val = getattr(target_obj, attr, None)
+                    kind = "function" if callable(val) else "property"
+                except Exception:
+                    kind = "property"
+                results.append({
+                    "label": attr,
+                    "kind": kind,
+                    "detail": f"{target_label}.{attr}",
+                })
+                if len(results) >= 40:
+                    break
         except Exception:
             pass
 
-    abs_ws = os.path.abspath(workspace_dir) if workspace_dir and os.path.isdir(workspace_dir) else None
-    added_ws = False
-    if abs_ws and abs_ws not in sys.path:
-        sys.path.insert(0, abs_ws)
-        added_ws = True
-
-    try:
-        mod = importlib.import_module(module_name)
-        for attr in dir(mod):
-            if attr.startswith("_") or (prefix and not attr.startswith(prefix)):
-                continue
-            if attr in seen:
-                continue
-            seen.add(attr)
-            val = getattr(mod, attr, None)
-            kind = "function" if callable(val) else "property"
-            results.append({"label": attr, "kind": kind, "detail": f"{module_name}.{attr}"})
-            if len(results) >= 40:
-                break
-    except Exception:
-        pass
-    finally:
-        if added_ws and abs_ws in sys.path:
-            try:
-                sys.path.remove(abs_ws)
-            except ValueError:
-                pass
-
-    return json.dumps(results)
+    results.sort(key=lambda item: (0 if not prefix or item["label"].startswith(prefix) else 1, item["label"].lower()))
+    return json.dumps(results[:40])
 

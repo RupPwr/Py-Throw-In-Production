@@ -33,6 +33,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_snippets"
+        android:title="Insert Python Snippet"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_repl"
         android:title="Python REPL Console"
         app:showAsAction="never" />

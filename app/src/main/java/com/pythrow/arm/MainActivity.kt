@@ -45,6 +45,7 @@ import io.github.rosemoe.sora.event.SelectionChangeEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -81,7 +82,9 @@ class MainActivity : AppCompatActivity() {
     private val charCountDebounceKey = "main_char_count"
     private val lintDebounceKey = "main_ast_lint"
     private val cursorDebounceKey = "main_cursor_pos"
+    private val dotCompletionDebounceKey = "main_dot_complete"
     private var isKeyboardVisible = false
+    private var lastInlineDiagLine = 1
 
     private var liveDiagnosticsEnabled = PreferencesManager.DEFAULT_LIVE_DIAGNOSTICS
     private var latestDiagnostics: List<DiagnosticItem> = emptyList()
@@ -243,6 +246,9 @@ class MainActivity : AppCompatActivity() {
             AppOptimizer.smartDebounce(lintDebounceKey, lintDelay) {
                 runOfflineAnalysis()
             }
+            AppOptimizer.smartDebounce(dotCompletionDebounceKey, 120L) {
+                triggerDotCompletions()
+            }
             if (binding.layoutFindReplace.visibility == View.VISIBLE) {
                 AppOptimizer.smartDebounce("main_find_refresh", 120) {
                     refreshFindMatches(jumpToFirst = false)
@@ -257,6 +263,9 @@ class MainActivity : AppCompatActivity() {
             AppOptimizer.smartDebounce(cursorDebounceKey, 60) {
                 updateCursorPosition()
             }
+            AppOptimizer.smartDebounce(dotCompletionDebounceKey, 120L) {
+                triggerDotCompletions()
+            }
         }
 
         updateUndoRedoButtons()
@@ -267,25 +276,30 @@ class MainActivity : AppCompatActivity() {
         binding.quickKeysContainer.removeAllViews()
         val density = resources.displayMetrics.density
         val minWidthPx = (38 * density).toInt()
+        val actionMinWidthPx = (44 * density).toInt()
         val padHPx = (10 * density).toInt()
         val padVPx = (6 * density).toInt()
         val marginPx = (3 * density).toInt()
 
-        for (symbol in quickKeySymbols) {
+        fun addQuickKey(
+            label: String,
+            textColorRes: Int = R.color.text_smooth_white,
+            customMinWidth: Int = minWidthPx,
+            bold: Boolean = false,
+            onClick: () -> Unit
+        ) {
             val keyView = TextView(this).apply {
-                text = symbol
-                textSize = 16f
-                typeface = Typeface.MONOSPACE
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_smooth_white))
+                text = label
+                textSize = if (label.length > 1) 13f else 16f
+                typeface = if (bold) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE
+                setTextColor(ContextCompat.getColor(this@MainActivity, textColorRes))
                 gravity = Gravity.CENTER
-                minWidth = minWidthPx
+                minWidth = customMinWidth
                 setPadding(padHPx, padVPx, padHPx, padVPx)
                 isFocusable = false
                 isFocusableInTouchMode = false
                 setBackgroundResource(R.drawable.bg_quick_key_item)
-                setOnClickListener {
-                    insertSymbolToEditor(symbol)
-                }
+                setOnClickListener { onClick() }
             }
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -295,6 +309,28 @@ class MainActivity : AppCompatActivity() {
                 marginEnd = marginPx
             }
             binding.quickKeysContainer.addView(keyView, lp)
+        }
+
+        addQuickKey("TAB", R.color.app_cursor_sky_blue, actionMinWidthPx, bold = true) {
+            SoraEditorManager.insertTab(binding.editor)
+            updateUndoRedoButtons()
+        }
+        addQuickKey("→", R.color.app_accent, minWidthPx, bold = true) {
+            SoraEditorManager.indentSelection(binding.editor)
+            updateUndoRedoButtons()
+        }
+        addQuickKey("←", R.color.app_accent, minWidthPx, bold = true) {
+            SoraEditorManager.dedentSelection(binding.editor)
+            updateUndoRedoButtons()
+        }
+        addQuickKey("⚡", R.color.app_warning, minWidthPx, bold = true) {
+            showSnippetsDialog()
+        }
+
+        for (symbol in quickKeySymbols) {
+            addQuickKey(symbol) {
+                insertSymbolToEditor(symbol)
+            }
         }
     }
 
@@ -407,6 +443,15 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnDiagnostics.setOnClickListener {
             showDiagnosticsDialog()
+        }
+
+        binding.layoutInlineDiagnostic.setOnClickListener {
+            val activeLine = binding.editor.cursor.leftLine + 1
+            if (activeLine == lastInlineDiagLine) {
+                showDiagnosticsDialog()
+            } else {
+                SoraEditorManager.jumpToLine(binding.editor, lastInlineDiagLine, selectFullLine = false)
+            }
         }
 
         binding.btnRepl.setOnClickListener {
@@ -711,6 +756,7 @@ class MainActivity : AppCompatActivity() {
             latestDiagnostics = emptyList()
             binding.btnDiagnostics.text = "Lint off"
             binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_text_muted))
+            updateInlineDiagnosticBanner()
         }
     }
 
@@ -778,6 +824,7 @@ class MainActivity : AppCompatActivity() {
             if (!liveDiagnosticsEnabled) {
                 binding.btnDiagnostics.text = "Lint off"
                 binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_text_muted))
+                updateInlineDiagnosticBanner()
                 return
             }
 
@@ -799,6 +846,7 @@ class MainActivity : AppCompatActivity() {
                     binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_success))
                 }
             }
+            updateInlineDiagnosticBanner()
         } catch (e: Exception) {
             Log.w("MainActivity", "Failed parsing AST analysis JSON: ${e.message}")
         }
@@ -1126,6 +1174,181 @@ class MainActivity : AppCompatActivity() {
         binding.btnRedo.alpha = if (canRedo) 1.0f else 0.4f
     }
 
+    private fun updateInlineDiagnosticBanner() {
+        if (!liveDiagnosticsEnabled || latestDiagnostics.isEmpty()) {
+            binding.layoutInlineDiagnostic.visibility = View.GONE
+            return
+        }
+
+        val activeLine = binding.editor.cursor.leftLine + 1
+        val lineDiag = latestDiagnostics.firstOrNull { it.line == activeLine && it.severity == "error" }
+            ?: latestDiagnostics.firstOrNull { it.line == activeLine }
+        val fallbackError = latestDiagnostics.firstOrNull { it.severity == "error" }
+
+        val targetDiag = lineDiag ?: fallbackError
+        if (targetDiag == null) {
+            binding.layoutInlineDiagnostic.visibility = View.GONE
+            return
+        }
+
+        lastInlineDiagLine = targetDiag.line
+        val isError = targetDiag.severity == "error"
+        binding.tvInlineDiagBadge.text = if (isError) "ERR ${targetDiag.code}" else "WARN ${targetDiag.code}"
+        binding.tvInlineDiagBadge.setTextColor(
+            ContextCompat.getColor(this, if (isError) R.color.app_error else R.color.app_warning)
+        )
+        val prefix = if (targetDiag.line == activeLine) "Ln ${targetDiag.line}" else "Ln ${targetDiag.line} (jump)"
+        binding.tvInlineDiagMsg.text = "$prefix: ${targetDiag.message}"
+        binding.tvInlineDiagAction.text = if (targetDiag.line == activeLine) "Inspect" else "Go Ln ${targetDiag.line}"
+        binding.layoutInlineDiagnostic.visibility = View.VISIBLE
+    }
+
+    private fun triggerDotCompletions() {
+        val suggestEnabled = prefs.getBoolean(
+            PreferencesManager.KEY_SUGGEST_KEYWORDS,
+            PreferencesManager.DEFAULT_SUGGEST_KEYWORDS
+        )
+        if (!suggestEnabled || !PythonExecutor.isInitialized()) {
+            binding.layoutDotCompletions.visibility = View.GONE
+            return
+        }
+
+        val content = binding.editor.text
+        val cursor = binding.editor.cursor
+        if (cursor.isSelected || content.lineCount == 0) {
+            binding.layoutDotCompletions.visibility = View.GONE
+            return
+        }
+
+        val lineIdx = cursor.leftLine.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+        val lineStr = content.getLineString(lineIdx)
+        val col = cursor.leftColumn.coerceIn(0, lineStr.length)
+        val beforeOnLine = lineStr.substring(0, col)
+        val dotPos = beforeOnLine.lastIndexOf('.')
+
+        if (dotPos <= 0) {
+            binding.layoutDotCompletions.visibility = View.GONE
+            return
+        }
+
+        val afterDot = beforeOnLine.substring(dotPos + 1)
+        val charBeforeDot = beforeOnLine[dotPos - 1]
+        val validTargetChar = charBeforeDot.isLetterOrDigit() || charBeforeDot == '_' ||
+            charBeforeDot == '\'' || charBeforeDot == '"' || charBeforeDot == ']' || charBeforeDot == '}'
+        val validPrefix = afterDot.all { it.isLetterOrDigit() || it == '_' }
+        if (!validTargetChar || !validPrefix) {
+            binding.layoutDotCompletions.visibility = View.GONE
+            return
+        }
+
+        val fullSource = content.toString()
+        val expectedLine = lineIdx
+        val expectedBefore = beforeOnLine
+
+        lifecycleScope.launch {
+            val rawJson = withContext(Dispatchers.IO) {
+                val wsDir = fileUtils.getWorkspaceCacheDir().absolutePath
+                PythonExecutor.getDotCompletions(expectedBefore, fullSource, wsDir)
+            }
+            if (isFinishing || isDestroyed) return@launch
+
+            val curNow = binding.editor.cursor
+            val lineNow = curNow.leftLine.coerceIn(0, (binding.editor.text.lineCount - 1).coerceAtLeast(0))
+            val strNow = binding.editor.text.getLineString(lineNow)
+            val colNow = curNow.leftColumn.coerceIn(0, strNow.length)
+            if (lineNow != expectedLine || strNow.substring(0, colNow) != expectedBefore) {
+                return@launch
+            }
+
+            renderDotCompletionChips(rawJson)
+        }
+    }
+
+    private fun renderDotCompletionChips(rawJson: String) {
+        try {
+            val arr = JSONArray(rawJson)
+            if (arr.length() == 0) {
+                binding.layoutDotCompletions.visibility = View.GONE
+                return
+            }
+
+            binding.dotCompletionsContainer.removeAllViews()
+            val density = resources.displayMetrics.density
+            val padHPx = (10 * density).toInt()
+            val padVPx = (5 * density).toInt()
+            val marginPx = (3 * density).toInt()
+
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val label = obj.optString("label", "")
+                if (label.isEmpty()) continue
+                val kind = obj.optString("kind", "attr")
+                val isFunc = kind == "function"
+
+                val chip = TextView(this).apply {
+                    text = if (isFunc) "$label()" else label
+                    textSize = 12.5f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(
+                        ContextCompat.getColor(
+                            this@MainActivity,
+                            if (isFunc) R.color.app_cursor_sky_blue else R.color.app_text_primary
+                        )
+                    )
+                    gravity = Gravity.CENTER
+                    setPadding(padHPx, padVPx, padHPx, padVPx)
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    setBackgroundResource(R.drawable.bg_quick_key_item)
+                    setOnClickListener {
+                        if (SoraEditorManager.applyDotCompletion(binding.editor, label, isFunc)) {
+                            binding.layoutDotCompletions.visibility = View.GONE
+                            updateUndoRedoButtons()
+                        }
+                    }
+                }
+
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = marginPx
+                    marginEnd = marginPx
+                }
+                binding.dotCompletionsContainer.addView(chip, lp)
+            }
+
+            binding.layoutDotCompletions.scrollTo(0, 0)
+            binding.layoutDotCompletions.visibility = View.VISIBLE
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Failed rendering dot completions: ${e.message}")
+            binding.layoutDotCompletions.visibility = View.GONE
+        }
+    }
+
+    private fun showSnippetsDialog() {
+        val snippets = listOf(
+            "def function_name():" to "def __CURSOR__():\n    pass",
+            "class ClassName:" to "class __CURSOR__:\n    def __init__(self):\n        pass",
+            "if __name__ == \"__main__\":" to "if __name__ == \"__main__\":\n    __CURSOR__",
+            "for item in items:" to "for item in __CURSOR__:\n    pass",
+            "while condition:" to "while __CURSOR__:\n    pass",
+            "try / except Exception as e:" to "try:\n    __CURSOR__\nexcept Exception as e:\n    print(e)",
+            "with open(...) as f:" to "with open(\"__CURSOR__\", \"r\", encoding=\"utf-8\") as f:\n    data = f.read()",
+            "List comprehension" to "[x for x in __CURSOR__]"
+        )
+        val titles = snippets.map { it.first }.toTypedArray()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Insert Python Snippet")
+            .setItems(titles) { _, which ->
+                SoraEditorManager.insertIndentedSnippet(binding.editor, snippets[which].second)
+                updateUndoRedoButtons()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun showMenuFast() {
         val popup = androidx.appcompat.widget.PopupMenu(this, binding.btnMenu)
         popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
@@ -1136,6 +1359,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.menu_find -> openFindReplaceBar()
                 R.id.menu_outline -> showStructureOutline()
                 R.id.menu_format -> formatCurrentCode()
+                R.id.menu_snippets -> showSnippetsDialog()
                 R.id.menu_repl -> showInteractiveRepl()
                 R.id.menu_history -> showLocalHistory()
                 R.id.menu_files -> openFileManager()
@@ -1482,6 +1706,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateCursorPosition() {
         val cursor = binding.editor.cursor
         binding.textCursorPos.text = "Ln ${cursor.leftLine + 1}, Col ${cursor.leftColumn + 1}"
+        updateInlineDiagnosticBanner()
     }
 
     private fun updateToolbarFileName() {
@@ -1502,6 +1727,7 @@ class MainActivity : AppCompatActivity() {
             charCountDebounceKey,
             lintDebounceKey,
             cursorDebounceKey,
+            dotCompletionDebounceKey,
             "find_typing",
             "main_find_refresh"
         )
