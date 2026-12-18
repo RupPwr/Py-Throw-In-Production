@@ -29,7 +29,7 @@
             android:contentDescription="Back"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_back"
-            android:tint="?attr/colorOnSurface" />
+            app:tint="?attr/colorOnSurface" />
 
         <TextView
             android:layout_width="0dp"
@@ -205,6 +205,7 @@
                 android:contentDescription="File Manager Icon" />
 
             <TextView
+                android:id="@+id/tv_empty_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -215,12 +216,28 @@
                 android:layout_marginBottom="8dp" />
 
             <TextView
+                android:id="@+id/tv_empty_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingHorizontal="24dp"
                 android:text="Create a new file or import one"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="13sp"
-                android:layout_marginBottom="24dp" />
+                android:layout_marginBottom="20dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_select_folder"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Select Save Folder"
+                android:textColor="@color/md_theme_light_onPrimary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:paddingHorizontal="20dp"
+                android:visibility="gone"
+                app:backgroundTint="@color/app_accent"
+                app:cornerRadius="3dp" />
 
         </LinearLayout>
 
@@ -272,7 +289,7 @@
                     android:id="@+id/icon_new_file"
                     android:layout_width="22dp"
                     android:layout_height="22dp"
-                    android:src="@drawable/ic_creat"
+                    android:src="@drawable/ic_add"
                     app:tint="@color/app_accent"
                     android:contentDescription="New File" />
 

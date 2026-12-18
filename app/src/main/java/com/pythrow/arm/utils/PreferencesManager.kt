@@ -24,6 +24,11 @@ object PreferencesManager {
     const val FONT_MONOSPACE = "monospace"
     const val FONT_JETBRAINS_MONO = "jetbrains_mono"
     const val FONT_SOURCE_CODE_PRO = "source_code_pro"
+    const val FONT_FIRA_CODE = "fira_code"
+    const val FONT_IBM_PLEX_MONO = "ibm_plex_mono"
+
+    const val MIN_FONT_SIZE = 8
+    const val MAX_FONT_SIZE = 32
 
     const val DEFAULT_SYNTAX_HIGHLIGHT = true
     const val DEFAULT_SUGGEST_KEYWORDS = true
@@ -41,6 +46,8 @@ object PreferencesManager {
         return when (fontFamily) {
             FONT_JETBRAINS_MONO -> "JetBrains Mono"
             FONT_SOURCE_CODE_PRO -> "Source Code Pro"
+            FONT_FIRA_CODE -> "Fira Code"
+            FONT_IBM_PLEX_MONO -> "IBM Plex Mono"
             else -> "Default Monospace"
         }
     }

@@ -2,8 +2,14 @@ package com.pythrow.arm.ui.activities
 
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.text.InputFilter
+import android.text.InputType
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,7 +29,9 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
             insets
         }
@@ -106,7 +114,7 @@ class SettingsActivity : AppCompatActivity() {
         val currentFontSize = prefs.getFloat(
             PreferencesManager.KEY_FONT_SIZE,
             PreferencesManager.DEFAULT_FONT_SIZE
-        ).toInt()
+        ).toInt().coerceIn(PreferencesManager.MIN_FONT_SIZE, PreferencesManager.MAX_FONT_SIZE)
         binding.textCurrentFontSize.text = "$currentFontSize sp"
     }
 
@@ -160,12 +168,16 @@ class SettingsActivity : AppCompatActivity() {
         val fontKeys = arrayOf(
             PreferencesManager.FONT_MONOSPACE,
             PreferencesManager.FONT_JETBRAINS_MONO,
-            PreferencesManager.FONT_SOURCE_CODE_PRO
+            PreferencesManager.FONT_SOURCE_CODE_PRO,
+            PreferencesManager.FONT_FIRA_CODE,
+            PreferencesManager.FONT_IBM_PLEX_MONO
         )
         val fontDisplayNames = arrayOf(
             "Default Monospace",
             "JetBrains Mono",
-            "Source Code Pro"
+            "Source Code Pro",
+            "Fira Code",
+            "IBM Plex Mono"
         )
         val currentFont = prefs.getString(
             PreferencesManager.KEY_FONT_FAMILY,
@@ -187,23 +199,75 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showFontSizeDialog() {
         val sizes = arrayOf(11, 12, 13, 14, 15, 16, 18, 20, 22)
-        val labels = sizes.map { "$it sp" }.toTypedArray()
         val current = prefs.getFloat(
             PreferencesManager.KEY_FONT_SIZE,
             PreferencesManager.DEFAULT_FONT_SIZE
-        ).toInt()
-        val selectedIndex = sizes.indexOf(current).takeIf { it >= 0 } ?: 2
+        ).toInt().coerceIn(PreferencesManager.MIN_FONT_SIZE, PreferencesManager.MAX_FONT_SIZE)
+        val presetIndex = sizes.indexOf(current)
+        val customLabel = if (presetIndex < 0) "Custom ($current sp)" else "Custom..."
+        val labels = (sizes.map { "$it sp" } + customLabel).toTypedArray()
+        val selectedIndex = if (presetIndex >= 0) presetIndex else sizes.size
 
         MaterialAlertDialogBuilder(this)
             .setTitle("Editor Font Size")
             .setSingleChoiceItems(labels, selectedIndex) { dialog, which ->
-                val chosen = sizes[which]
-                prefs.edit().putFloat(PreferencesManager.KEY_FONT_SIZE, chosen.toFloat()).apply()
-                binding.textCurrentFontSize.text = "$chosen sp"
-                dialog.dismiss()
+                if (which < sizes.size) {
+                    val chosen = sizes[which]
+                    prefs.edit().putFloat(PreferencesManager.KEY_FONT_SIZE, chosen.toFloat()).apply()
+                    binding.textCurrentFontSize.text = "$chosen sp"
+                    dialog.dismiss()
+                } else {
+                    dialog.dismiss()
+                    showCustomFontSizeDialog(current)
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun showCustomFontSizeDialog(currentSize: Int) {
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (8 * density).toInt(), pad, 0)
+        }
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(2))
+            hint = "Size (${PreferencesManager.MIN_FONT_SIZE}-${PreferencesManager.MAX_FONT_SIZE} sp)"
+            setText(currentSize.toString())
+            setSelection(text.length)
+        }
+        container.addView(input)
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Custom Font Size")
+            .setMessage("Enter a value between ${PreferencesManager.MIN_FONT_SIZE} sp and ${PreferencesManager.MAX_FONT_SIZE} sp.")
+            .setView(container)
+            .setPositiveButton("Apply", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val raw = input.text?.toString()?.trim().orEmpty()
+                val parsed = raw.toIntOrNull()
+                if (parsed == null || parsed < PreferencesManager.MIN_FONT_SIZE || parsed > PreferencesManager.MAX_FONT_SIZE) {
+                    input.error = "Enter ${PreferencesManager.MIN_FONT_SIZE} to ${PreferencesManager.MAX_FONT_SIZE} sp"
+                    Toast.makeText(
+                        this,
+                        "Limit: ${PreferencesManager.MIN_FONT_SIZE} to ${PreferencesManager.MAX_FONT_SIZE} sp",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setOnClickListener
+                }
+                prefs.edit().putFloat(PreferencesManager.KEY_FONT_SIZE, parsed.toFloat()).apply()
+                binding.textCurrentFontSize.text = "$parsed sp"
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun saveBooleanSetting(key: String, value: Boolean) {

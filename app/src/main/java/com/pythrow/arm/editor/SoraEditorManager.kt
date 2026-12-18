@@ -80,6 +80,14 @@ object SoraEditorManager {
                         val assetPath = if (isBold) "fonts/source_code_pro_bold.ttf" else "fonts/source_code_pro.ttf"
                         Typeface.createFromAsset(context.assets, assetPath)
                     }
+                    PreferencesManager.FONT_FIRA_CODE -> {
+                        val assetPath = if (isBold) "fonts/fira_code_bold.ttf" else "fonts/fira_code.ttf"
+                        Typeface.createFromAsset(context.assets, assetPath)
+                    }
+                    PreferencesManager.FONT_IBM_PLEX_MONO -> {
+                        val assetPath = if (isBold) "fonts/ibm_plex_mono_bold.ttf" else "fonts/ibm_plex_mono.ttf"
+                        Typeface.createFromAsset(context.assets, assetPath)
+                    }
                     else -> {
                         Typeface.create(Typeface.MONOSPACE, if (isBold) Typeface.BOLD else Typeface.NORMAL)
                     }

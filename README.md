@@ -14,32 +14,28 @@
 
 ## Key Features
 
-1. **Integrated Sora Code Editor:**
-   - TextMate grammar syntax highlighting for Python.
-   - Intelligent auto-completion suggestions.
-   - Undo/Redo history stack with toolbar controls.
-   - Configurable line numbers and auto-indentation.
-   - Character count and dirty state tracking.
+1. **Integrated Sora Code Editor & Smart Tooling:**
+   - TextMate grammar syntax highlighting, customizable coding fonts (Monospace, JetBrains Mono, Source Code Pro), and quick symbol bar.
+   - Live AST diagnostics, dot-completion suggestions, code snippets, PEP 8 formatting, and symbol rename.
+   - Find & Replace bar, Go-To Line, Structure Outline, Code Metrics, and Offline Packages Explorer.
+   - Auto-saved active workspace session across app restarts plus Local History snapshots.
 
-2. **Termux Native Terminal Integration:**
-   - Embedded `TerminalView` with ANSI escape sequence support and true dark mode terminal aesthetics.
-   - Direct native keyboard input support for Python `input()` and interactive programs.
-   - Real-time execution status badge and runtime elapsed timer.
-   - Play/Pause toolbar toggle (`ic_run` / `ic_pause`) for re-executing or halting execution.
-   - One-click copy output to system clipboard.
-   - Automatic keyboard focus when waiting for user input.
+2. **Termux Native Terminal, REPL & Profiler:**
+   - Embedded `TerminalView` with ANSI escape sequence support, interactive `input()`, and interactive Python REPL.
+   - Real-time execution status badge, runtime elapsed timer, Run with CLI Arguments, and Play/Pause execution control.
+   - Runtime Variable Explorer and cProfile / memory profiler output inspection.
 
 3. **Chaquopy Python Runtime & Thread Control:**
-   - Powered by Chaquopy 17.0.0 with Python 3.13 runtime.
+   - Powered by Chaquopy with Python 3.14 offline runtime.
    - Thread-level asynchronous cancellation using `ctypes.pythonapi.PyThreadState_SetAsyncExc`.
    - Multiplexed output stream registry with UUID session tracking to prevent output mixing between runs.
    - Safety checks via `SafeCodeExecutor` for preventing runaway CPU and memory allocations.
 
 4. **Storage & File Management:**
-   - Secure directory selection using Android Storage Access Framework (SAF).
+   - Secure directory selection using Android Storage Access Framework (SAF), with a direct empty-state folder picker prompt.
    - Asynchronous, buffered file I/O operations on Kotlin Coroutines `Dispatchers.IO`.
    - 2MB file size guard to protect against memory exhaustion.
-   - File search, sorting, creation, rename, duplicate, delete, and import support.
+   - File search, sorting, creation, rename, duplicate, multi-select delete, and import support.
 
 5. **20+ Built-in Python Learning Examples:**
    - Categorized from Beginner to Advanced with tag-based relevance search.
@@ -56,9 +52,8 @@
 
 - **Min SDK:** 24 (Android 7.0 Nougat)
 - **Target / Compile SDK:** 36 (Android 15 / 16)
-- **NDK Version:** 28.0.12433566
 - **Architecture ABIs:** `arm64-v8a`, `x86_64` (16 KB Page Alignment compliant)
-- **Languages:** Kotlin 1.9.24, Java 17, Python 3.13
+- **Languages:** Kotlin, Java 17, Python 3.14
 - **Primary Dependencies:**
   - `io.github.Rosemoe.sora-editor:editor:0.23.6`
   - `com.github.Termux.termux-app:terminal-view:v0.118.0`

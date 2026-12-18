@@ -75,7 +75,9 @@ class FileManagerActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             view.setPadding(systemBars.left, systemBars.top, systemBars.right, 0)
             binding.bottomNavigationBar.setPadding(0, 0, 0, systemBars.bottom)
             insets
@@ -133,7 +135,8 @@ class FileManagerActivity : AppCompatActivity() {
         }
 
         binding.actionRefresh.setOnClickListener {
-            loadFiles()
+            AppOptimizer.cancel(searchDebounceKey)
+            loadFiles(scrollToTop = true)
             showMessage("Files refreshed")
         }
 
@@ -162,21 +165,41 @@ class FileManagerActivity : AppCompatActivity() {
 
         binding.btnClearSearch.setOnClickListener {
             binding.searchFiles.setText("")
+            AppOptimizer.cancel(searchDebounceKey)
+            binding.btnClearSearch.visibility = View.INVISIBLE
+            filterFiles("")
+        }
+
+        binding.btnSelectFolder.setOnClickListener {
+            pendingFolderAction = null
+            folderPickerLauncher.launch(Uri.EMPTY)
         }
     }
 
-    private fun loadFiles() {
+    private fun loadFiles(scrollToTop: Boolean = false) {
+        AppOptimizer.cancel(searchDebounceKey)
         lifecycleScope.launch {
             try {
                 val files = fileUtils.getAllPythonFiles()
                 allFiles = files
-                visibleFiles = files
+                val activeQuery = binding.searchFiles.text?.toString().orEmpty()
+                visibleFiles = if (activeQuery.isBlank()) {
+                    files
+                } else {
+                    val normalizedQuery = activeQuery.lowercase().trim()
+                    files.filter { file ->
+                        file.name?.lowercase()?.contains(normalizedQuery) == true
+                    }
+                }
                 selectedFiles.clear()
                 isSelectionMode = false
                 binding.labelDelete.text = "Delete All"
-                fileAdapter.updateFiles(files)
+                fileAdapter.updateFiles(visibleFiles)
                 updateEmptyState()
                 updateFileStats()
+                if (scrollToTop && visibleFiles.isNotEmpty()) {
+                    binding.fileRecyclerView.scrollToPosition(0)
+                }
             } catch (e: Exception) {
                 showMessage("Error loading files: ${e.message}")
             }
@@ -227,9 +250,31 @@ class FileManagerActivity : AppCompatActivity() {
     }
 
     private fun updateEmptyState() {
+        val hasFolder = fileUtils.isFolderSelected()
         val isEmpty = visibleFiles.isEmpty()
         binding.emptyStateContainer.visibility = if (isEmpty) View.VISIBLE else View.GONE
         binding.fileRecyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+
+        if (isEmpty) {
+            val isSearching = !binding.searchFiles.text.isNullOrBlank()
+            when {
+                !hasFolder -> {
+                    binding.tvEmptyTitle.text = "No Save Folder Selected"
+                    binding.tvEmptySubtitle.text = "Select a destination folder on your device to store and manage Python files"
+                    binding.btnSelectFolder.visibility = View.VISIBLE
+                }
+                isSearching && allFiles.isNotEmpty() -> {
+                    binding.tvEmptyTitle.text = "No Matching Files"
+                    binding.tvEmptySubtitle.text = "Try searching with a different filename"
+                    binding.btnSelectFolder.visibility = View.GONE
+                }
+                else -> {
+                    binding.tvEmptyTitle.text = "No Python Files Found"
+                    binding.tvEmptySubtitle.text = "Create a new file or import one"
+                    binding.btnSelectFolder.visibility = View.GONE
+                }
+            }
+        }
     }
 
     private fun handleFileAction(docFile: DocumentFile, action: String) {

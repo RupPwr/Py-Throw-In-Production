@@ -13,6 +13,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.Log
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -52,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,6 +90,8 @@ class MainActivity : AppCompatActivity() {
     private val lintDebounceKey = "main_ast_lint"
     private val cursorDebounceKey = "main_cursor_pos"
     private val dotCompletionDebounceKey = "main_dot_complete"
+    private val sessionSaveDebounceKey = "main_session_save"
+    private var isRestoringSession = false
     private var isKeyboardVisible = false
     private var lastInlineDiagLine = 1
 
@@ -158,9 +162,18 @@ class MainActivity : AppCompatActivity() {
             )
             binding.layoutSidebar.setPadding(
                 0,
-                systemBars.top,
+                0,
                 systemBars.right,
                 systemBars.bottom
+            )
+            val density = resources.displayMetrics.density
+            val hPadPx = (10 * density).toInt()
+            val vPadPx = (14 * density).toInt()
+            binding.layoutSidebarTopActions.setPadding(
+                hPadPx,
+                systemBars.top + vPadPx,
+                hPadPx,
+                vPadPx
             )
             val bottomInset = if (imeInsets.bottom > 0) imeInsets.bottom else systemBars.bottom
             val params = binding.viewBottomInsetSpacer.layoutParams
@@ -189,6 +202,12 @@ class MainActivity : AppCompatActivity() {
                             saveCode(finishAfterSave = true)
                         }
                         .setNegativeButton("Discard") { _, _ ->
+                            val restored = lastSavedContent
+                            isRestoringSession = true
+                            binding.editor.setText(restored)
+                            isRestoringSession = false
+                            hasUnsavedChanges = false
+                            persistActiveSessionSync()
                             isEnabled = false
                             finish()
                         }
@@ -233,6 +252,8 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         RatingFeedbackManager.onActivityPaused(this)
+        AppOptimizer.cancel(sessionSaveDebounceKey)
+        persistActiveSessionSync()
         val content = binding.editor.text.toString()
         if (hasUnsavedChanges && content.isNotBlank()) {
             val key = currentHistoryKey()
@@ -240,6 +261,12 @@ class MainActivity : AppCompatActivity() {
                 LocalHistoryManager.saveSnapshot(applicationContext, key, content, "Auto-pause")
             }
         }
+    }
+
+    override fun onStop() {
+        AppOptimizer.cancel(sessionSaveDebounceKey)
+        persistActiveSessionSync()
+        super.onStop()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -255,6 +282,9 @@ class MainActivity : AppCompatActivity() {
         currentTextSize = prefs.getFloat(
             PreferencesManager.KEY_FONT_SIZE,
             PreferencesManager.DEFAULT_FONT_SIZE
+        ).coerceIn(
+            PreferencesManager.MIN_FONT_SIZE.toFloat(),
+            PreferencesManager.MAX_FONT_SIZE.toFloat()
         )
 
         SoraEditorManager.setupEditor(
@@ -277,12 +307,15 @@ class MainActivity : AppCompatActivity() {
             }
             if (binding.layoutFindReplace.visibility == View.VISIBLE) {
                 AppOptimizer.smartDebounce("main_find_refresh", 120) {
-                    refreshFindMatches(jumpToFirst = false)
+                    refreshFindMatches(jumpToFirst = false, selectMatch = false)
                 }
             }
             val currentContent = binding.editor.text.toString()
             updateDirtyState(currentContent)
             updateUndoRedoButtons()
+            if (!isRestoringSession) {
+                scheduleSessionPersist()
+            }
         }
 
         binding.editor.subscribeAlways(SelectionChangeEvent::class.java) {
@@ -471,21 +504,29 @@ class MainActivity : AppCompatActivity() {
         binding.btnFindCase.setOnClickListener {
             findCaseSensitive = !findCaseSensitive
             updateFindToggleVisuals()
-            refreshFindMatches(jumpToFirst = true)
+            refreshFindMatches(jumpToFirst = true, selectMatch = false)
         }
 
         binding.btnFindRegex.setOnClickListener {
             findUseRegex = !findUseRegex
             updateFindToggleVisuals()
-            refreshFindMatches(jumpToFirst = true)
+            refreshFindMatches(jumpToFirst = true, selectMatch = false)
         }
 
         binding.btnFindNext.setOnClickListener {
-            navigateFindMatch(step = 1)
+            AppOptimizer.cancel("find_typing")
+            if (findMatchesList.isEmpty() && !binding.etFindQuery.text.isNullOrEmpty()) {
+                refreshFindMatches(jumpToFirst = false, selectMatch = false)
+            }
+            navigateFindMatch(step = 1, focusEditor = true)
         }
 
         binding.btnFindPrev.setOnClickListener {
-            navigateFindMatch(step = -1)
+            AppOptimizer.cancel("find_typing")
+            if (findMatchesList.isEmpty() && !binding.etFindQuery.text.isNullOrEmpty()) {
+                refreshFindMatches(jumpToFirst = false, selectMatch = false)
+            }
+            navigateFindMatch(step = -1, focusEditor = true)
         }
 
         binding.btnReplaceOne.setOnClickListener {
@@ -501,14 +542,25 @@ class MainActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 AppOptimizer.smartDebounce("find_typing", 90) {
-                    refreshFindMatches(jumpToFirst = true)
+                    refreshFindMatches(jumpToFirst = true, selectMatch = false)
                 }
             }
         })
 
-        binding.etFindQuery.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                navigateFindMatch(step = 1)
+        binding.etFindQuery.setOnEditorActionListener { _, actionId, event ->
+            val isSearchOrEnter = actionId == EditorInfo.IME_ACTION_SEARCH ||
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_GO ||
+                actionId == EditorInfo.IME_ACTION_NEXT ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            if (isSearchOrEnter) {
+                AppOptimizer.cancel("find_typing")
+                refreshFindMatches(jumpToFirst = currentMatchIndex < 0, selectMatch = false)
+                if (findMatchesList.isNotEmpty()) {
+                    navigateFindMatch(step = 1, focusEditor = true)
+                } else {
+                    Toast.makeText(this, "No matches found", Toast.LENGTH_SHORT).show()
+                }
                 true
             } else {
                 false
@@ -530,11 +582,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         updateFindToggleVisuals()
-        refreshFindMatches(jumpToFirst = true)
-        binding.etFindQuery.requestFocus()
+        refreshFindMatches(jumpToFirst = true, selectMatch = false)
+        binding.etFindQuery.post {
+            binding.etFindQuery.requestFocus()
+            binding.etFindQuery.setSelection(binding.etFindQuery.text?.length ?: 0)
+        }
     }
 
     private fun closeFindReplaceBar() {
+        AppOptimizer.cancel("find_typing")
+        AppOptimizer.cancel("main_find_refresh")
         binding.layoutFindReplace.visibility = View.GONE
         findMatchesList = emptyList()
         currentMatchIndex = -1
@@ -549,7 +606,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnFindRegex.setTextColor(if (findUseRegex) activeColor else inactiveColor)
     }
 
-    private fun refreshFindMatches(jumpToFirst: Boolean) {
+    private fun refreshFindMatches(jumpToFirst: Boolean, selectMatch: Boolean = true) {
         val query = binding.etFindQuery.text?.toString().orEmpty()
         val text = binding.editor.text.toString()
         findMatchesList = SoraEditorManager.findMatches(
@@ -565,23 +622,40 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (!selectMatch) {
+            if (jumpToFirst || currentMatchIndex !in findMatchesList.indices) {
+                currentMatchIndex = -1
+                binding.tvFindCount.text = "0/${findMatchesList.size}"
+            } else {
+                binding.tvFindCount.text = "${currentMatchIndex + 1}/${findMatchesList.size}"
+            }
+            return
+        }
+
         if (jumpToFirst || currentMatchIndex !in findMatchesList.indices) {
             currentMatchIndex = 0
         }
-        selectCurrentFindMatch(text)
+        selectCurrentFindMatch(text, focusEditor = false)
     }
 
-    private fun navigateFindMatch(step: Int) {
+    private fun navigateFindMatch(step: Int, focusEditor: Boolean = false) {
         if (findMatchesList.isEmpty()) {
-            refreshFindMatches(jumpToFirst = true)
+            refreshFindMatches(jumpToFirst = true, selectMatch = true)
+            if (focusEditor && findMatchesList.isNotEmpty()) {
+                binding.editor.requestFocus()
+            }
             return
         }
         val size = findMatchesList.size
-        currentMatchIndex = ((currentMatchIndex + step) % size + size) % size
-        selectCurrentFindMatch(binding.editor.text.toString())
+        currentMatchIndex = if (currentMatchIndex < 0) {
+            if (step >= 0) 0 else size - 1
+        } else {
+            ((currentMatchIndex + step) % size + size) % size
+        }
+        selectCurrentFindMatch(binding.editor.text.toString(), focusEditor = focusEditor)
     }
 
-    private fun selectCurrentFindMatch(text: String) {
+    private fun selectCurrentFindMatch(text: String, focusEditor: Boolean = false) {
         val idx = currentMatchIndex
         if (idx !in findMatchesList.indices) return
         val range = findMatchesList[idx]
@@ -589,13 +663,16 @@ class MainActivity : AppCompatActivity() {
         val startPos = offsetToLineCol(text, range.first)
         val endPos = offsetToLineCol(text, range.last + 1)
         binding.editor.setSelectionRegion(startPos.first, startPos.second, endPos.first, endPos.second)
+        if (focusEditor) {
+            binding.editor.requestFocus()
+        }
     }
 
     private fun replaceCurrentMatch() {
         val query = binding.etFindQuery.text?.toString().orEmpty()
         if (query.isEmpty()) return
-        if (findMatchesList.isEmpty()) {
-            refreshFindMatches(jumpToFirst = true)
+        if (findMatchesList.isEmpty() || currentMatchIndex !in findMatchesList.indices) {
+            refreshFindMatches(jumpToFirst = true, selectMatch = true)
             return
         }
         val idx = currentMatchIndex.coerceIn(0, findMatchesList.lastIndex)
@@ -603,13 +680,13 @@ class MainActivity : AppCompatActivity() {
         val replacement = binding.etReplaceQuery.text?.toString().orEmpty()
         val text = binding.editor.text.toString()
         if (range.first > range.last || range.last >= text.length) {
-            refreshFindMatches(jumpToFirst = true)
+            refreshFindMatches(jumpToFirst = true, selectMatch = true)
             return
         }
         val startPos = offsetToLineCol(text, range.first)
         val endPos = offsetToLineCol(text, range.last + 1)
         binding.editor.text.replace(startPos.first, startPos.second, endPos.first, endPos.second, replacement)
-        refreshFindMatches(jumpToFirst = false)
+        refreshFindMatches(jumpToFirst = false, selectMatch = true)
     }
 
     private fun replaceAllMatches() {
@@ -737,7 +814,10 @@ class MainActivity : AppCompatActivity() {
         currentTextSize = prefs.getFloat(
             PreferencesManager.KEY_FONT_SIZE,
             PreferencesManager.DEFAULT_FONT_SIZE
-        ).coerceIn(10f, 24f)
+        ).coerceIn(
+            PreferencesManager.MIN_FONT_SIZE.toFloat(),
+            PreferencesManager.MAX_FONT_SIZE.toFloat()
+        )
 
         binding.editor.setTextSize(currentTextSize)
         SoraEditorManager.applyFont(binding.editor, this, fontFamily, isBold)
@@ -1464,9 +1544,12 @@ class MainActivity : AppCompatActivity() {
                             isEditingFile = true
                             editingFileName = chosenName
                             previewTitle = null
+                            isRestoringSession = true
                             binding.editor.setText(loaded)
+                            isRestoringSession = false
                             lastSavedContent = loaded
                             hasUnsavedChanges = false
+                            persistActiveSessionSync()
                             updateToolbarFileName()
                             updateCharCount()
                             updateCursorPosition()
@@ -1719,7 +1802,7 @@ class MainActivity : AppCompatActivity() {
 
         // About Us submenu
         bindSideAction(binding.sideAboutContact) { openContactSupport() }
-        bindSideAction(binding.sideAboutRate) { RatingFeedbackManager.showRatingDialog(this) }
+        bindSideAction(binding.sideAboutRate) { RatingFeedbackManager.openPlayStore(this) }
         bindSideAction(binding.sideAboutShareApp) { shareAppWithFriends() }
 
         // Privacy & Terms submenu (opens website directly)
@@ -1742,9 +1825,9 @@ class MainActivity : AppCompatActivity() {
     private fun showAboutAppDialog() {
         val versionName = try {
             @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.13.1"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.14.0"
         } catch (_: Exception) {
-            "3.13.1"
+            "3.14.0"
         }
         val runtimeVer = if (PythonExecutor.isInitialized()) {
             PythonExecutor.getRuntimeVersion()
@@ -1759,12 +1842,15 @@ class MainActivity : AppCompatActivity() {
                     "App Version: $versionName\n" +
                     "Runtime: $runtimeVer\n" +
                     "Developer: Rup's Laboratory\n\n" +
-                    "An offline Python IDE for Android that lets you write, inspect, profile, and run Python directly on your device.\n\n" +
-                    "Highlights:\n" +
-                    "> 100% offline Python execution & REPL\n" +
-                    "> AST diagnostics, dot-completion & symbol rename\n" +
-                    "> Runtime variable explorer & cProfile/memory profiler\n" +
-                    "> Ad-free, no tracking, no data collection\n\n" +
+                    "A fast, offline Python IDE for Android designed to write, inspect, profile, and run Python directly on your device.\n\n" +
+                    "Highlights & Features:\n" +
+                    "> 100% offline Python execution, Termux terminal & interactive REPL\n" +
+                    "> Auto-saved workspace session, local history snapshots & SAF file manager\n" +
+                    "> Live AST diagnostics, dot-completion, snippets & symbol rename\n" +
+                    "> Find & Replace, PEP 8 formatting, go-to line & outline view\n" +
+                    "> Runtime variable explorer, cProfile & memory profiler, CLI args\n" +
+                    "> Quick symbol toolbar, customizable coding fonts & 20+ examples\n" +
+                    "> Ad-free, private, zero tracking\n\n" +
                     "Learn Python anywhere, anytime!"
             )
             .setPositiveButton("OK") { dialog, _ ->
@@ -1836,9 +1922,12 @@ class MainActivity : AppCompatActivity() {
                             isEditingFile = true
                             editingFileName = fullFileName
                             previewTitle = null
+                            isRestoringSession = true
                             binding.editor.setText("")
+                            isRestoringSession = false
                             lastSavedContent = ""
                             hasUnsavedChanges = false
+                            persistActiveSessionSync()
                             updateSaveButtonState()
                             updateToolbarFileName()
                             updateCharCount()
@@ -1932,6 +2021,7 @@ class MainActivity : AppCompatActivity() {
                     previewTitle = null
                     lastSavedContent = code
                     hasUnsavedChanges = false
+                    persistActiveSessionSync()
                     updateSaveButtonState()
                     updateToolbarFileName()
                     loadLanguageSettings()
@@ -1967,9 +2057,12 @@ class MainActivity : AppCompatActivity() {
                         LocalHistoryManager.saveSnapshot(applicationContext, key, current, "Before clear")
                     }
                 }
+                isRestoringSession = true
                 binding.editor.setText("")
+                isRestoringSession = false
                 lastSavedContent = ""
                 hasUnsavedChanges = false
+                persistActiveSessionSync()
                 updateSaveButtonState()
                 updateCharCount()
                 updateCursorPosition()
@@ -2018,16 +2111,22 @@ class MainActivity : AppCompatActivity() {
                 isEditingFile = false
                 editingFileName = null
                 previewTitle = exampleTitle?.takeIf { it.isNotBlank() }
+                isRestoringSession = true
                 binding.editor.setText(exampleCode)
+                isRestoringSession = false
                 lastSavedContent = exampleCode
                 hasUnsavedChanges = false
+                persistActiveSessionSync()
             }
 
             fileContent != null -> {
                 previewTitle = null
+                isRestoringSession = true
                 binding.editor.setText(fileContent)
+                isRestoringSession = false
                 lastSavedContent = fileContent
                 hasUnsavedChanges = false
+                persistActiveSessionSync()
                 if (fileContent.isNotEmpty()) {
                     Toast.makeText(this, "File loaded", Toast.LENGTH_SHORT).show()
                 }
@@ -2036,9 +2135,12 @@ class MainActivity : AppCompatActivity() {
             !fileName.isNullOrEmpty() -> {
                 lifecycleScope.launch {
                     val content = fileUtils.readFile(fileName).orEmpty()
+                    isRestoringSession = true
                     binding.editor.setText(content)
+                    isRestoringSession = false
                     lastSavedContent = content
                     hasUnsavedChanges = false
+                    persistActiveSessionSync()
                     updateSaveButtonState()
                     updateToolbarFileName()
                     updateCharCount()
@@ -2049,10 +2151,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            isFreshLaunch -> {
-                binding.editor.setText(DEFAULT_CODE)
-                lastSavedContent = DEFAULT_CODE
-                hasUnsavedChanges = false
+            else -> {
+                if (!restoreSavedSession() && isFreshLaunch) {
+                    isEditingFile = false
+                    editingFileName = null
+                    previewTitle = null
+                    isRestoringSession = true
+                    binding.editor.setText(DEFAULT_CODE)
+                    isRestoringSession = false
+                    lastSavedContent = DEFAULT_CODE
+                    hasUnsavedChanges = false
+                    persistActiveSessionSync()
+                }
             }
         }
 
@@ -2063,7 +2173,6 @@ class MainActivity : AppCompatActivity() {
         loadLanguageSettings()
         updateUndoRedoButtons()
         runOfflineAnalysis()
-        lastSavedContent = binding.editor.text.toString()
     }
 
     private fun openFileFromUri(uri: Uri) {
@@ -2079,12 +2188,15 @@ class MainActivity : AppCompatActivity() {
                 val content = withContext(Dispatchers.IO) { readContentFromUri(uri) }
 
                 if (fileName != null && content != null) {
+                    isRestoringSession = true
                     binding.editor.setText(content)
+                    isRestoringSession = false
                     isEditingFile = true
                     editingFileName = fileName
                     previewTitle = null
                     lastSavedContent = content
                     hasUnsavedChanges = false
+                    persistActiveSessionSync()
                     updateSaveButtonState()
                     updateToolbarFileName()
                     updateCharCount()
@@ -2164,12 +2276,127 @@ class MainActivity : AppCompatActivity() {
         updateSaveButtonState()
     }
 
+    private fun sessionDir(): File {
+        return File(applicationContext.filesDir, "active_session").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun sessionPrefs(): SharedPreferences {
+        return applicationContext.getSharedPreferences(SESSION_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private fun scheduleSessionPersist() {
+        AppOptimizer.smartDebounce(sessionSaveDebounceKey, 250) {
+            if (isFinishing || isDestroyed) return@smartDebounce
+            val contentSnapshot = binding.editor.text.toString()
+            if (contentSnapshot.length > FileUtils.MAX_FILE_SIZE_FOR_EDITOR) return@smartDebounce
+            val savedSnapshot = lastSavedContent
+            val editingFlag = isEditingFile
+            val fileNameSnapshot = editingFileName
+            val previewSnapshot = previewTitle
+            val cursorLine = binding.editor.cursor.leftLine
+            val cursorCol = binding.editor.cursor.leftColumn
+            lifecycleScope.launch(Dispatchers.IO) {
+                writeSessionToDisk(
+                    content = contentSnapshot,
+                    savedContent = savedSnapshot,
+                    editing = editingFlag,
+                    fileName = fileNameSnapshot,
+                    preview = previewSnapshot,
+                    cursorLine = cursorLine,
+                    cursorCol = cursorCol
+                )
+            }
+        }
+    }
+
+    private fun persistActiveSessionSync() {
+        try {
+            val contentSnapshot = binding.editor.text.toString()
+            if (contentSnapshot.length > FileUtils.MAX_FILE_SIZE_FOR_EDITOR) return
+            writeSessionToDisk(
+                content = contentSnapshot,
+                savedContent = lastSavedContent,
+                editing = isEditingFile,
+                fileName = editingFileName,
+                preview = previewTitle,
+                cursorLine = binding.editor.cursor.leftLine,
+                cursorCol = binding.editor.cursor.leftColumn
+            )
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Failed saving active session: ${e.message}")
+        }
+    }
+
+    private fun writeSessionToDisk(
+        content: String,
+        savedContent: String,
+        editing: Boolean,
+        fileName: String?,
+        preview: String?,
+        cursorLine: Int,
+        cursorCol: Int
+    ) {
+        try {
+            val dir = sessionDir()
+            File(dir, SESSION_DRAFT_FILE).writeText(content, Charsets.UTF_8)
+            File(dir, SESSION_SAVED_FILE).writeText(savedContent, Charsets.UTF_8)
+            sessionPrefs().edit()
+                .putBoolean(KEY_HAS_SESSION, true)
+                .putBoolean(KEY_IS_EDITING_FILE, editing)
+                .putString(KEY_EDITING_FILE_NAME, fileName)
+                .putString(KEY_PREVIEW_TITLE, preview)
+                .putInt(KEY_CURSOR_LINE, cursorLine)
+                .putInt(KEY_CURSOR_COL, cursorCol)
+                .commit()
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Error writing active session: ${e.message}")
+        }
+    }
+
+    private fun restoreSavedSession(): Boolean {
+        return try {
+            val sp = sessionPrefs()
+            if (!sp.getBoolean(KEY_HAS_SESSION, false)) return false
+            val dir = sessionDir()
+            val draftFile = File(dir, SESSION_DRAFT_FILE)
+            if (!draftFile.exists()) return false
+
+            val draftContent = draftFile.readText(Charsets.UTF_8)
+            val savedFile = File(dir, SESSION_SAVED_FILE)
+            val savedContent = if (savedFile.exists()) savedFile.readText(Charsets.UTF_8) else draftContent
+
+            isEditingFile = sp.getBoolean(KEY_IS_EDITING_FILE, false)
+            editingFileName = sp.getString(KEY_EDITING_FILE_NAME, null)
+            previewTitle = sp.getString(KEY_PREVIEW_TITLE, null)
+
+            isRestoringSession = true
+            binding.editor.setText(draftContent)
+            isRestoringSession = false
+
+            lastSavedContent = savedContent
+            hasUnsavedChanges = draftContent != savedContent
+
+            val totalLines = binding.editor.text.lineCount.coerceAtLeast(1)
+            val targetLine = sp.getInt(KEY_CURSOR_LINE, 0).coerceIn(0, totalLines - 1)
+            val maxCol = binding.editor.text.getColumnCount(targetLine).coerceAtLeast(0)
+            val targetCol = sp.getInt(KEY_CURSOR_COL, 0).coerceIn(0, maxCol)
+            binding.editor.setSelection(targetLine, targetCol)
+            true
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Failed restoring active session: ${e.message}")
+            false
+        }
+    }
+
     override fun onDestroy() {
         AppOptimizer.cancel(
             charCountDebounceKey,
             lintDebounceKey,
             cursorDebounceKey,
             dotCompletionDebounceKey,
+            sessionSaveDebounceKey,
             "find_typing",
             "main_find_refresh"
         )
@@ -2179,40 +2406,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val DEFAULT_CODE = """import time
+        private const val SESSION_PREFS_NAME = "ActiveEditorSession"
+        private const val SESSION_DRAFT_FILE = "draft.py"
+        private const val SESSION_SAVED_FILE = "saved.py"
+        private const val KEY_HAS_SESSION = "has_session"
+        private const val KEY_IS_EDITING_FILE = "is_editing_file"
+        private const val KEY_EDITING_FILE_NAME = "editing_file_name"
+        private const val KEY_PREVIEW_TITLE = "preview_title"
+        private const val KEY_CURSOR_LINE = "cursor_line"
+        private const val KEY_CURSOR_COL = "cursor_col"
 
+        private const val DEFAULT_CODE = """# Welcome to PyThrow!
 
-def display_detailed_time():
-    # 1. Fetch the current epoch time and convert it to a local struct_time object
-    current_epoch_time = time.time()
-    local_time_structure = time.localtime(current_epoch_time)
-
-    # 2. Extract individual components from the struct_time object
-    year = local_time_structure.tm_year          # Year as a 4-digit integer
-    month = local_time_structure.tm_mon          # Month as an integer (1-12)
-    day = local_time_structure.tm_mday           # Day of the month (1-31)
-    hour = local_time_structure.tm_hour          # Hour in 24-hour format (0-23)
-    minute = local_time_structure.tm_min         # Minutes (0-59)
-    second = local_time_structure.tm_sec         # Seconds (0-59)
-
-    # 3. Format specific time elements using strftime
-    day_name = time.strftime("%A", local_time_structure)      # Full weekday name (e.g., Wednesday)
-    month_name = time.strftime("%B", local_time_structure)    # Full month name (e.g., August)
-    am_pm_format = time.strftime("%I:%M:%S %p", local_time_structure) # 12-hour AM/PM string
-
-    # 4. Display the formatted comprehensive time breakdown
-    print("==========================================")
-    print("           SYSTEM TIME REPORT        ")
-    print("==========================================")
-    print(f"Current Day     : {day_name}")
-    print(f"Calendar Date   : {month_name} {day}, {year} ({day:02d}/{month:02d}/{year})")
-    print(f"Standard Time   : {am_pm_format}")
-    print(f"24-Hour Digital : {hour:02d}:{minute:02d}:{second:02d}")
-    print("==========================================")
-
-
-if __name__ == "__main__":
-    display_detailed_time()
+name = "Python"
+print(f"Hello, {name}!")
 """
     }
 }

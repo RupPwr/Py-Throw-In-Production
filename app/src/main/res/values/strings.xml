@@ -14,7 +14,7 @@
 
     <!-- ==================== SPLASH SCREEN ==================== -->
     <string name="splash_tagline">Learn Python Anywhere, Anytime</string>
-    <string name="splash_version">v3.13.1</string>
+    <string name="splash_version">v3.14.0</string>
     <string name="splash_info">Offline Python Learning Platform</string>
     <string name="splash_loading_initializing">Initializing...</string>
     <string name="splash_loading_python">Loading Python Runtime</string>
@@ -191,13 +191,13 @@
 
     <!-- ==================== ABOUT & PRIVACY ==================== -->
     <string name="about_title">About</string>
-    <string name="about_text">Python Interpreter\n\nVersion: 3.13.1\n\nA fully offline Python interpreter for Android students.\n\nFeatures:\n• Offline code execution\n• No internet required\n• Light &amp; Dark theme\n• 20+ built-in examples\n• File management\n• Settings customization\n\nPowered by:\n• Kotlin\n• AndroidX\n• Chaquopy (Python Runtime)\n• Material Design 3\n\n© 2026 Rup\'s Laboratory\nAll rights reserved.</string>
+    <string name="about_text">Py Throw - Python IDE\n\nVersion: 3.14.0\n\nA fully offline Python IDE and interpreter for Android.\n\nFeatures:\n• Offline Python 3.14 execution &amp; REPL\n• Termux native terminal with interactive input\n• Auto-saved workspace session &amp; local snapshots\n• Live AST diagnostics, dot-completion &amp; symbol rename\n• Find &amp; Replace, PEP 8 formatting &amp; outline view\n• Variable explorer, cProfile &amp; memory profiler\n• Quick symbol bar, coding fonts &amp; 20+ examples\n• SAF file manager &amp; customizable settings\n\nPowered by:\n• Kotlin &amp; Jetpack AndroidX\n• Chaquopy (Python Runtime)\n• Sora Editor &amp; Termux Terminal\n• Material Design 3\n\n© 2026 Rup\'s Laboratory\nAll rights reserved.</string>
 
     <string name="privacy_title">Privacy Policy</string>
     <string name="privacy_text">Privacy Policy\n\nThis application respects your privacy.\n\nData Collection:\n• NO data is collected\n• NO personal information is tracked\n• NO internet connection is required\n• NO ads or third-party trackers\n\nStorage:\n• All files are stored locally on your device\n• You have full control over your files\n• Files are NOT uploaded anywhere\n\nThird-Party Libraries:\n• Chaquopy: Embedded offline Python runtime\n• Sora Editor: Local syntax highlighting &amp; editor\n• Termux Terminal: Local terminal emulation &amp; output\n• AndroidX &amp; Material: Google standard UI\nAll libraries execute strictly in-process with zero telemetry or network transmission.\n\nPermissions:\n• Read/Write storage: To save and load Python files\n• No internet permission\n\nPython Execution:\n• All code runs locally on your device\n• No code is sent to external servers\n\nContact:\nIf you have any privacy concerns, please contact us.\n\nLast Updated: August 2026</string>
 
     <!-- ==================== VERSION INFO ==================== -->
-    <string name="version_info">Version 3.13.1</string>
+    <string name="version_info">Version 3.14.0</string>
 
     <!-- ==================== CONTENT DESCRIPTIONS ==================== -->
     <string name="desc_save_file">Save File</string>

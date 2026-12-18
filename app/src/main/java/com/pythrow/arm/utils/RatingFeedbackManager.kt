@@ -170,11 +170,16 @@ object RatingFeedbackManager {
             }
             context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
-            val webUri = Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
-            val intent = Intent(Intent.ACTION_VIEW, webUri).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                val webUri = Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+                val intent = Intent(Intent.ACTION_VIEW, webUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                Toast.makeText(context, "Unable to open Google Play Store", Toast.LENGTH_SHORT).show()
+                return
             }
-            context.startActivity(intent)
         }
 
         getPrefs(context).edit().putBoolean(KEY_HAS_RATED_OR_SUBMITTED, true).apply()
