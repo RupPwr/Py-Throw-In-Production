@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
     android:color="@color/app_outline_soft">
-    <item>
+    <item android:id="@android:id/mask">
         <shape android:shape="rectangle">
-            <solid android:color="#212833" />
-            <corners android:radius="8dp" />
-            <stroke
-                android:width="1dp"
-                android:color="#2F3846" />
+            <solid android:color="@color/white" />
+            <corners android:radius="1.5dp" />
         </shape>
     </item>
 </ripple>

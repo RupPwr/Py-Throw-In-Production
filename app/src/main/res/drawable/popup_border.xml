@@ -10,7 +10,7 @@
         android:color="@color/app_outline" />
 
     <!-- Rounded corners -->
-    <corners android:radius="8dp" />
+    <corners android:radius="1.5dp" />
 
     <!-- Elevation effect with shadow -->
     <padding

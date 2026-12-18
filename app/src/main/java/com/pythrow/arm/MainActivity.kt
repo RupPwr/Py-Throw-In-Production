@@ -11,7 +11,6 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -22,10 +21,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pythrow.arm.core.AppOptimizer
 import com.pythrow.arm.core.BatteryOptimizer
@@ -151,6 +152,12 @@ class MainActivity : AppCompatActivity() {
                 systemBars.right,
                 0
             )
+            binding.layoutSidebar.setPadding(
+                0,
+                systemBars.top,
+                systemBars.right,
+                systemBars.bottom
+            )
             val bottomInset = if (imeInsets.bottom > 0) imeInsets.bottom else systemBars.bottom
             val params = binding.viewBottomInsetSpacer.layoutParams
             params.height = bottomInset
@@ -162,6 +169,10 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (binding.drawerLayout.isDrawerOpen(GravityCompat.END)) {
+                    binding.drawerLayout.closeDrawer(GravityCompat.END)
+                    return
+                }
                 if (binding.layoutFindReplace.visibility == View.VISIBLE) {
                     closeFindReplaceBar()
                     return
@@ -441,9 +452,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnMenu.setOnClickListener {
-            showMenuFast()
+            binding.drawerLayout.openDrawer(GravityCompat.END)
         }
 
+        setupSidebarMenu()
         setupFindReplaceListeners()
     }
 
@@ -1043,8 +1055,25 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        val btnReset = Button(this).apply { text = "Reset" }
-        val btnEval = Button(this).apply { text = "Run >>>" }
+        val cornerPx = (1.5f * density).toInt().coerceAtLeast(1)
+        val btnReset = MaterialButton(
+            this,
+            null,
+            com.google.android.material.R.attr.borderlessButtonStyle
+        ).apply {
+            text = "Reset"
+            cornerRadius = cornerPx
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_secondary))
+        }
+        val btnEval = MaterialButton(
+            this,
+            null,
+            com.google.android.material.R.attr.borderlessButtonStyle
+        ).apply {
+            text = "Run >>>"
+            cornerRadius = cornerPx
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_accent))
+        }
         btnRow.addView(btnReset)
         btnRow.addView(btnEval)
         rootLayout.addView(btnRow)
@@ -1653,36 +1682,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showMenuFast() {
-        val popup = androidx.appcompat.widget.PopupMenu(this, binding.btnMenu)
-        popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
-        popup.setOnMenuItemClickListener { menuItem ->
-            when (menuItem.itemId) {
-                R.id.menu_save -> saveCode()
-                R.id.menu_new -> createNewFile()
-                R.id.menu_find -> openFindReplaceBar()
-                R.id.menu_goto -> showGoToLineDialog()
-                R.id.menu_outline -> showStructureOutline()
-                R.id.menu_format -> formatCurrentCode()
-                R.id.menu_snippets -> showSnippetsDialog()
-                R.id.menu_rename_symbol -> showRenameSymbolDialog()
-                R.id.menu_run_args -> showRunWithArgsDialog()
-                R.id.menu_profile_run -> launchPythonExecution(scriptArgs = null, profileRun = true)
-                R.id.menu_packages -> showPackagesExplorer()
-                R.id.menu_code_metrics -> showCodeMetricsDialog()
-                R.id.menu_repl -> showInteractiveRepl()
-                R.id.menu_history -> showLocalHistory()
-                R.id.menu_files -> openFileManager()
-                R.id.menu_examples -> openExamples()
-                R.id.menu_device_profile -> showDeviceProfileDialog()
-                R.id.menu_settings -> openSettings()
-                R.id.menu_share -> shareCode()
-                R.id.menu_clear -> clearEditor()
-                else -> return@setOnMenuItemClickListener false
+    private fun setupSidebarMenu() {
+        fun bindSideAction(view: View, action: () -> Unit) {
+            view.setOnClickListener {
+                binding.drawerLayout.closeDrawer(GravityCompat.END)
+                action()
             }
-            true
         }
-        popup.show()
+
+        // Top 5 pinned main buttons
+        bindSideAction(binding.btnSideNew) { createNewFile() }
+        bindSideAction(binding.btnSideSave) { saveCode() }
+        bindSideAction(binding.btnSideFind) { openFindReplaceBar() }
+        bindSideAction(binding.btnSideFiles) { openFileManager() }
+        bindSideAction(binding.btnSideSettings) { openSettings() }
+
+        // Remaining menu options styled like the existing menu
+        bindSideAction(binding.sideGoto) { showGoToLineDialog() }
+        bindSideAction(binding.sideOutline) { showStructureOutline() }
+        bindSideAction(binding.sideFormat) { formatCurrentCode() }
+        bindSideAction(binding.sideSnippets) { showSnippetsDialog() }
+        bindSideAction(binding.sideRenameSymbol) { showRenameSymbolDialog() }
+        bindSideAction(binding.sideRunArgs) { showRunWithArgsDialog() }
+        bindSideAction(binding.sideProfileRun) { launchPythonExecution(scriptArgs = null, profileRun = true) }
+        bindSideAction(binding.sidePackages) { showPackagesExplorer() }
+        bindSideAction(binding.sideCodeMetrics) { showCodeMetricsDialog() }
+        bindSideAction(binding.sideRepl) { showInteractiveRepl() }
+        bindSideAction(binding.sideHistory) { showLocalHistory() }
+        bindSideAction(binding.sideExamples) { openExamples() }
+        bindSideAction(binding.sideDeviceProfile) { showDeviceProfileDialog() }
+        bindSideAction(binding.sideShare) { shareCode() }
+        bindSideAction(binding.sideClear) { clearEditor() }
     }
 
     private fun createNewFile() {

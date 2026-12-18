@@ -8,7 +8,7 @@
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
-    app:cardCornerRadius="12dp"
+    app:cardCornerRadius="1.5dp"
     app:cardBackgroundColor="?attr/colorSurface"
     app:strokeColor="?attr/colorOutlineVariant"
     app:strokeWidth="1dp">
@@ -59,7 +59,7 @@
             app:chipBackgroundColor="@android:color/transparent"
             app:chipStrokeColor="?attr/colorOnSurface"
             app:chipStrokeWidth="1dp"
-                app:chipCornerRadius="6dp"
+                app:chipCornerRadius="1.5dp"
                 app:chipMinHeight="28dp"
                 android:layout_marginEnd="8dp"
                 android:clickable="false"
@@ -76,7 +76,7 @@
             app:chipBackgroundColor="@android:color/transparent"
             app:chipStrokeColor="?attr/colorOnSurface"
             app:chipStrokeWidth="1dp"
-                app:chipCornerRadius="6dp"
+                app:chipCornerRadius="1.5dp"
                 app:chipMinHeight="28dp"
                 android:clickable="false"
                 android:focusable="false" />
@@ -105,7 +105,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            app:cardCornerRadius="5dp"
+            app:cardCornerRadius="1.5dp"
             app:cardBackgroundColor="?attr/colorSurfaceVariant">
 
             <TextView
@@ -128,7 +128,7 @@
             android:layout_height="40dp"
             android:text="Load Example"
             android:textSize="12sp"
-            app:cornerRadius="6dp"
+            app:cornerRadius="1.5dp"
             android:textColor="?attr/colorOnPrimary"
             app:backgroundTint="?attr/colorPrimary"
             style="@style/Widget.Material3.Button" />

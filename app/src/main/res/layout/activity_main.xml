@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/drawer_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorBackground">
+
+<LinearLayout
+    android:id="@+id/layout_main_content"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -75,15 +82,16 @@
                         app:tint="@color/app_accent"
                         android:layout_marginEnd="2dp" />
 
-                    <!-- 3-Dots Menu Button -->
+                    <!-- 3-Line Menu Drawer Button -->
                     <ImageButton
                         android:id="@+id/btn_menu"
                         android:layout_width="44dp"
                         android:layout_height="44dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        android:src="@drawable/ic_more_vert"
-                        android:contentDescription="More options"
-                        android:scaleType="centerInside" />
+                        android:src="@drawable/ic_menu_lines"
+                        android:contentDescription="Open Menu"
+                        android:scaleType="centerInside"
+                        app:tint="@color/app_text_primary" />
 
                 </LinearLayout>
 
@@ -504,3 +512,414 @@
         android:layout_height="0dp" />
 
 </LinearLayout>
+
+    <!-- Right-Side Menu Sidebar Drawer -->
+    <LinearLayout
+        android:id="@+id/layout_sidebar"
+        android:layout_width="284dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:background="@color/app_surface_elevated"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical">
+
+        <!-- Constant Top 5 Main Action Buttons -->
+        <LinearLayout
+            android:id="@+id/layout_sidebar_top_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/app_surface"
+            android:baselineAligned="false"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="12dp">
+
+            <LinearLayout
+                android:id="@+id/btn_side_new"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="New File"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="6dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="New File"
+                    android:src="@drawable/ic_creat"
+                    app:tint="@color/app_text_primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:maxLines="1"
+                    android:text="New"
+                    android:textColor="@color/app_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btn_side_save"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="Save Code"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="6dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="Save Code"
+                    android:src="@drawable/ic_save"
+                    app:tint="@color/app_accent" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:maxLines="1"
+                    android:text="Save"
+                    android:textColor="@color/app_accent"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btn_side_find"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="Find and Replace"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="6dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="Find and Replace"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/app_text_primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:maxLines="1"
+                    android:text="Find"
+                    android:textColor="@color/app_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btn_side_files"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="All Files"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="6dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="All Files"
+                    android:src="@drawable/ic_file_manager"
+                    app:tint="@color/app_text_primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:maxLines="1"
+                    android:text="Files"
+                    android:textColor="@color/app_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btn_side_settings"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="Settings"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="6dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="Settings"
+                    android:src="@drawable/ic_settings"
+                    app:tint="@color/app_text_primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:maxLines="1"
+                    android:text="Settings"
+                    android:textColor="@color/app_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/app_outline_soft" />
+
+        <!-- Remaining Menu Options Styled Like Existing Menu -->
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingVertical="6dp">
+
+                <TextView
+                    android:id="@+id/side_goto"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Go to Line / Symbol"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_outline"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Structure Outline"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_format"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Format Code (PEP 8)"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_snippets"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Insert Python Snippet"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_rename_symbol"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Rename Symbol"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_run_args"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Run with Arguments (sys.argv)"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_profile_run"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Profile Run (Time &amp; Memory)"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_packages"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Packages &amp; Modules"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_code_metrics"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Code Metrics"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_repl"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Python REPL Console"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_history"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Local History"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_examples"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Examples"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_device_profile"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Device Performance Tier"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_share"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Share Code"
+                    android:textColor="@color/app_text_primary"
+                    android:textSize="14.5sp" />
+
+                <TextView
+                    android:id="@+id/side_clear"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:singleLine="true"
+                    android:text="Clear Code"
+                    android:textColor="@color/app_error"
+                    android:textSize="14.5sp" />
+
+            </LinearLayout>
+        </ScrollView>
+
+    </LinearLayout>
+
+</androidx.drawerlayout.widget.DrawerLayout>

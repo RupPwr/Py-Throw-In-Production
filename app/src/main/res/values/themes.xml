@@ -39,6 +39,17 @@
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
 
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.PyThrow.MaterialAlertDialog</item>
+        <item name="materialButtonStyle">@style/Widget.PyThrow.MaterialButton</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.PyThrow.MaterialButton.Outlined</item>
+        <item name="borderlessButtonStyle">@style/Widget.PyThrow.MaterialButton.Text</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceCornerSmall">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.PyThrow.Sharp</item>
         <item name="android:editTextStyle">@style/Widget.PyThrow.EditText</item>
         <item name="editTextStyle">@style/Widget.PyThrow.EditText</item>
     </style>
@@ -52,10 +63,45 @@
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
 
+    <style name="ShapeAppearance.PyThrow.Sharp" parent="ShapeAppearance.Material3.Corner.Small">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">1.5dp</item>
+    </style>
+
     <style name="ThemeOverlay.PyThrow.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="backgroundTint">@color/app_surface_elevated</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="alertDialogStyle">@style/Widget.PyThrow.AlertDialog</item>
         <item name="materialAlertDialogTitleTextStyle">@style/Widget.PyThrow.MaterialAlertDialogTitle</item>
         <item name="materialAlertDialogBodyTextStyle">@style/Widget.PyThrow.MaterialAlertDialogBody</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.PyThrow.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.PyThrow.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.PyThrow.DialogButton</item>
+    </style>
+
+    <style name="Widget.PyThrow.AlertDialog" parent="MaterialAlertDialog.Material3">
+        <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.PyThrow.Sharp</item>
+    </style>
+
+    <style name="Widget.PyThrow.DialogButton" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="cornerRadius">1.5dp</item>
+    </style>
+
+    <style name="Widget.PyThrow.MaterialButton" parent="Widget.Material3.Button">
+        <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="cornerRadius">1.5dp</item>
+    </style>
+
+    <style name="Widget.PyThrow.MaterialButton.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="cornerRadius">1.5dp</item>
+    </style>
+
+    <style name="Widget.PyThrow.MaterialButton.Text" parent="Widget.Material3.Button.TextButton">
+        <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
+        <item name="cornerRadius">1.5dp</item>
     </style>
 
     <style name="Widget.PyThrow.MaterialAlertDialogTitle" parent="MaterialAlertDialog.Material3.Title.Text">

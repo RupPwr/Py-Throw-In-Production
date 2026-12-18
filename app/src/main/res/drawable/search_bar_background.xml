@@ -11,7 +11,7 @@
         android:color="@color/app_outline_soft" />
 
     <!-- Rounded corners -->
-    <corners android:radius="24dp" />
+    <corners android:radius="1.5dp" />
 
     <!-- Padding for search icon and text -->
     <padding
