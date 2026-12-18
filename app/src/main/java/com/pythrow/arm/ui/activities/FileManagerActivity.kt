@@ -101,10 +101,13 @@ class FileManagerActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnClearSearch.visibility = View.INVISIBLE
+
         binding.searchFiles.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
 
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                binding.btnClearSearch.visibility = if (s.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
                 AppOptimizer.smartDebounce(searchDebounceKey, 250L) {
                     filterFiles(s.toString())
                 }
@@ -242,6 +245,7 @@ class FileManagerActivity : AppCompatActivity() {
             val oldName = docFile.name ?: return@launch
 
             if (fileUtils.renameFile(oldName, newFileName)) {
+                withContext(Dispatchers.IO) { fileUtils.syncWorkspaceToCache() }
                 showMessage("File renamed")
                 loadFiles()
             } else {
@@ -254,6 +258,7 @@ class FileManagerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val fileName = docFile.name ?: return@launch
             if (fileUtils.deleteFile(fileName)) {
+                withContext(Dispatchers.IO) { fileUtils.syncWorkspaceToCache() }
                 showMessage("File deleted")
                 loadFiles()
             } else {
@@ -265,6 +270,7 @@ class FileManagerActivity : AppCompatActivity() {
     private fun deleteAllFiles() {
         lifecycleScope.launch {
             if (fileUtils.deleteAllFiles()) {
+                withContext(Dispatchers.IO) { fileUtils.syncWorkspaceToCache() }
                 allFiles = emptyList()
                 visibleFiles = emptyList()
                 selectedFiles.clear()
@@ -284,9 +290,13 @@ class FileManagerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val selectedUris = selectedFiles.toList()
             val deletedCount = withContext(Dispatchers.IO) {
-                selectedUris.count { uri ->
+                val count = selectedUris.count { uri ->
                     DocumentFile.fromSingleUri(this@FileManagerActivity, uri)?.delete() == true
                 }
+                if (count > 0) {
+                    fileUtils.syncWorkspaceToCache()
+                }
+                count
             }
 
             selectedFiles.clear()
@@ -339,6 +349,7 @@ class FileManagerActivity : AppCompatActivity() {
                 }
 
                 if (success) {
+                    withContext(Dispatchers.IO) { fileUtils.syncWorkspaceToCache() }
                     showMessage("File imported successfully")
                     loadFiles()
                 } else {

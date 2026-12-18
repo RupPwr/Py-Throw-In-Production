@@ -2,25 +2,27 @@ package com.pythrow.arm.ui.activities
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.Handler
+import android.os.SystemClock
 import androidx.activity.enableEdgeToEdge
-import android.os.Looper
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.pythrow.arm.MainActivity
-import com.pythrow.arm.utils.PreferencesManager
+import com.pythrow.arm.core.AppOptimizer
 import com.pythrow.arm.databinding.ActivitySplashBinding
+import com.pythrow.arm.editor.SoraEditorManager
+import com.pythrow.arm.utils.PreferencesManager
+import com.pythrow.arm.utils.PythonExecutor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class SplashActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySplashBinding
-
-    private val handler = Handler(Looper.getMainLooper())
-
-    private val splashRunnable = Runnable {
-        checkFirstTimeUser()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,31 +35,50 @@ class SplashActivity : AppCompatActivity() {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
             insets
         }
-        showSplashAndNavigate()
+
+        prewarmAndNavigate()
     }
 
-    private fun showSplashAndNavigate() {
-        handler.postDelayed(splashRunnable, 2000)
-    }
+    private fun prewarmAndNavigate() {
+        val startMs = SystemClock.elapsedRealtime()
+        lifecycleScope.launch {
+            coroutineScope {
+                val pyJob = async(Dispatchers.IO) {
+                    if (!PythonExecutor.isInitialized()) {
+                        PythonExecutor.initialize(applicationContext)
+                    }
+                    AppOptimizer.detectBudget(applicationContext)
+                }
+                val editorJob = async(Dispatchers.IO) {
+                    SoraEditorManager.initTextMate(applicationContext)
+                }
+                pyJob.await()
+                editorJob.await()
+            }
 
-    private fun checkFirstTimeUser() {
-        if (PreferencesManager.isFirstTime(this)) {
-            val intent = Intent(this, OnboardingDialogActivity::class.java)
-            startActivity(intent)
-            finish()
-        } else {
-            navigateToMain()
+            val elapsed = SystemClock.elapsedRealtime() - startMs
+            val remaining = (MIN_SPLASH_MS - elapsed).coerceAtLeast(0L)
+            if (remaining > 0L) {
+                delay(remaining)
+            }
+
+            if (!isFinishing && !isDestroyed) {
+                checkFirstTimeUser()
+            }
         }
     }
 
-    private fun navigateToMain() {
-        val intent = Intent(this, MainActivity::class.java)
-        startActivity(intent)
+    private fun checkFirstTimeUser() {
+        val nextActivity = if (PreferencesManager.isFirstTime(this)) {
+            OnboardingDialogActivity::class.java
+        } else {
+            MainActivity::class.java
+        }
+        startActivity(Intent(this, nextActivity))
         finish()
     }
 
-    override fun onDestroy() {
-        handler.removeCallbacks(splashRunnable)
-        super.onDestroy()
+    companion object {
+        private const val MIN_SPLASH_MS = 750L
     }
 }

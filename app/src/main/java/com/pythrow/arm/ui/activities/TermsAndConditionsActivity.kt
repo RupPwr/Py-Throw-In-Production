@@ -65,23 +65,4 @@ class TermsAndConditionsActivity : AppCompatActivity() {
             Log.e("TermsAndConditionsActivity", "Error opening URL", e)
         }
     }
-
-    override fun onPause() {
-        try {
-            System.gc()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        try {
-            System.gc()
-            Runtime.getRuntime().gc()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        super.onDestroy()
-    }
 }

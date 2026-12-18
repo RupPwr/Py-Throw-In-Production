@@ -2,14 +2,14 @@ package com.pythrow.arm.ui.activities
 
 import android.content.Intent
 import android.graphics.Paint
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.pythrow.arm.MainActivity
-import com.pythrow.arm.utils.PreferencesManager
 import com.pythrow.arm.databinding.ActivityOnboardingDialogBinding
+import com.pythrow.arm.utils.PreferencesManager
 
 class OnboardingDialogActivity : AppCompatActivity() {
 
@@ -20,6 +20,12 @@ class OnboardingDialogActivity : AppCompatActivity() {
         enableEdgeToEdge()
         binding = ActivityOnboardingDialogBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            insets
+        }
 
         setupCheckboxes()
         setupButtons()
@@ -39,7 +45,6 @@ class OnboardingDialogActivity : AppCompatActivity() {
     private fun updateAgreeButtonState() {
         val isTermsChecked = binding.cbTermsConditions.isChecked
         val isPrivacyChecked = binding.cbPrivacyPolicy.isChecked
-
         binding.btnAgree.isEnabled = isTermsChecked && isPrivacyChecked
     }
 
@@ -51,51 +56,21 @@ class OnboardingDialogActivity : AppCompatActivity() {
         binding.btnAgree.setOnClickListener {
             if (binding.cbTermsConditions.isChecked && binding.cbPrivacyPolicy.isChecked) {
                 PreferencesManager.setFirstTimeComplete(this)
-
-                val intent = Intent(this, MainActivity::class.java)
-                startActivity(intent)
+                startActivity(Intent(this, MainActivity::class.java))
                 finishAffinity()
             }
         }
     }
 
     private fun setupLinks() {
-        binding.tvTermsLink.paintFlags = Paint.UNDERLINE_TEXT_FLAG
+        binding.tvTermsLink.paintFlags = binding.tvTermsLink.paintFlags or Paint.UNDERLINE_TEXT_FLAG
         binding.tvTermsLink.setOnClickListener {
-            openLink("http://pythrowppandtc.blogspot.com/2026/01/pythrowtremsconditions.html")
+            startActivity(Intent(this, TermsAndConditionsActivity::class.java))
         }
 
-        binding.tvPrivacyLink.paintFlags = Paint.UNDERLINE_TEXT_FLAG
+        binding.tvPrivacyLink.paintFlags = binding.tvPrivacyLink.paintFlags or Paint.UNDERLINE_TEXT_FLAG
         binding.tvPrivacyLink.setOnClickListener {
-            openLink("http://pythrowppandtc.blogspot.com/2026/01/pythrowprivacypolicy.html")
+            startActivity(Intent(this, PrivacyPolicyActivity::class.java))
         }
-    }
-
-    private fun openLink(url: String) {
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            startActivity(intent)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Could not open link", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    override fun onPause() {
-        try {
-            System.gc()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        try {
-            System.gc()
-            Runtime.getRuntime().gc()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        super.onDestroy()
     }
 }

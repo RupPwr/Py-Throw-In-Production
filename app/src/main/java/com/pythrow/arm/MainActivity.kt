@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
 
     private var isEditingFile = false
     private var editingFileName: String? = null
+    private var previewTitle: String? = null
     private var hasUnsavedChanges = false
     private var lastSavedContent = ""
 
@@ -149,6 +150,21 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (binding.layoutFindReplace.visibility == View.VISIBLE) {
                     closeFindReplaceBar()
+                    return
+                }
+                if (hasUnsavedChanges) {
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("Unsaved Changes")
+                        .setMessage("Save your changes before closing the editor?")
+                        .setPositiveButton("Save & Exit") { _, _ ->
+                            saveCode(finishAfterSave = true)
+                        }
+                        .setNegativeButton("Discard") { _, _ ->
+                            isEnabled = false
+                            finish()
+                        }
+                        .setNeutralButton("Cancel", null)
+                        .show()
                     return
                 }
                 isEnabled = false
@@ -1160,6 +1176,7 @@ class MainActivity : AppCompatActivity() {
                         if (newFile != null) {
                             isEditingFile = true
                             editingFileName = fullFileName
+                            previewTitle = null
                             binding.editor.setText("")
                             lastSavedContent = ""
                             hasUnsavedChanges = false
@@ -1205,7 +1222,7 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, FileManagerActivity::class.java))
     }
 
-    private fun saveCode() {
+    private fun saveCode(finishAfterSave: Boolean = false) {
         val code = binding.editor.text.toString()
         if (code.isEmpty()) {
             Toast.makeText(this, "No code to save!", Toast.LENGTH_SHORT).show()
@@ -1218,15 +1235,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         editingFileName?.takeIf { isEditingFile }?.let { fileName ->
-            performSaveCode(fileName = fileName, code = code, overwrite = true)
+            performSaveCode(fileName = fileName, code = code, overwrite = true, finishAfterSave = finishAfterSave)
             return
         }
 
         val timestamp = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.getDefault()).format(Date())
-        performSaveCode(fileName = "code_$timestamp.py", code = code, overwrite = false)
+        performSaveCode(fileName = "code_$timestamp.py", code = code, overwrite = false, finishAfterSave = finishAfterSave)
     }
 
-    private fun performSaveCode(fileName: String, code: String, overwrite: Boolean) {
+    private fun performSaveCode(
+        fileName: String,
+        code: String,
+        overwrite: Boolean,
+        finishAfterSave: Boolean = false
+    ) {
         lifecycleScope.launch {
             try {
                 val isSaved = withContext(Dispatchers.IO) {
@@ -1248,11 +1270,15 @@ class MainActivity : AppCompatActivity() {
 
                     isEditingFile = true
                     editingFileName = fileName
+                    previewTitle = null
                     lastSavedContent = code
                     hasUnsavedChanges = false
                     updateSaveButtonState()
                     updateToolbarFileName()
                     loadLanguageSettings()
+                    if (finishAfterSave) {
+                        finish()
+                    }
                 } else {
                     Toast.makeText(this@MainActivity, "Failed to save code", Toast.LENGTH_SHORT).show()
                 }
@@ -1318,22 +1344,28 @@ class MainActivity : AppCompatActivity() {
         }
 
         val exampleCode = intent.getStringExtra("example_code")
+        val exampleTitle = intent.getStringExtra("example_title")
         val fileContent = intent.getStringExtra("file_content")
         val fileName = intent.getStringExtra("file_name")
 
         if (!fileName.isNullOrEmpty()) {
             isEditingFile = true
             editingFileName = fileName
+            previewTitle = null
         }
 
         when {
             !exampleCode.isNullOrEmpty() -> {
+                isEditingFile = false
+                editingFileName = null
+                previewTitle = exampleTitle?.takeIf { it.isNotBlank() }
                 binding.editor.setText(exampleCode)
                 lastSavedContent = exampleCode
                 hasUnsavedChanges = false
             }
 
             fileContent != null -> {
+                previewTitle = null
                 binding.editor.setText(fileContent)
                 lastSavedContent = fileContent
                 hasUnsavedChanges = false
@@ -1391,6 +1423,7 @@ class MainActivity : AppCompatActivity() {
                     binding.editor.setText(content)
                     isEditingFile = true
                     editingFileName = fileName
+                    previewTitle = null
                     lastSavedContent = content
                     hasUnsavedChanges = false
                     updateSaveButtonState()
@@ -1452,10 +1485,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateToolbarFileName() {
-        binding.toolbarFileName.text = if (isEditingFile && !editingFileName.isNullOrEmpty()) {
-            editingFileName
-        } else {
-            "Unknown"
+        binding.toolbarFileName.text = when {
+            isEditingFile && !editingFileName.isNullOrEmpty() -> editingFileName
+            !previewTitle.isNullOrBlank() -> previewTitle
+            else -> "Unknown"
         }
     }
 
@@ -1465,6 +1498,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        AppOptimizer.cancel(
+            charCountDebounceKey,
+            lintDebounceKey,
+            cursorDebounceKey,
+            "find_typing",
+            "main_find_refresh"
+        )
         binding.editor.release()
         BatteryOptimizer.stopScheduledCleanup()
         super.onDestroy()
