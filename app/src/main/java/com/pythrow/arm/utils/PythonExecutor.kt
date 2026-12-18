@@ -79,7 +79,8 @@ object PythonExecutor {
         sessionId: String? = null,
         workspaceDir: String? = null,
         entryFileName: String? = null,
-        maxOutputChars: Int = 500000
+        maxOutputChars: Int = 500000,
+        scriptArgs: String? = null
     ): Map<String, Any?> {
         val py = synchronized(stateLock) { python } ?: return notInitializedResult(callback)
 
@@ -135,7 +136,8 @@ object PythonExecutor {
                     maxOutputChars,
                     assignedSessionId,
                     workspaceDir,
-                    entryFileName
+                    entryFileName,
+                    scriptArgs
                 )
             }
 
@@ -359,6 +361,29 @@ object PythonExecutor {
             py.getModule("interpreter").callAttr("get_dot_completions", beforeCursor, source, workspaceDir).toString()
         } catch (e: Exception) {
             "[]"
+        }
+    }
+
+    fun getLastVariables(sessionId: String? = null): String {
+        val py = synchronized(stateLock) { python } ?: return "[]"
+        return try {
+            val module = py.getModule("interpreter")
+            if (sessionId != null) {
+                module.callAttr("get_last_variables", sessionId).toString()
+            } else {
+                module.callAttr("get_last_variables").toString()
+            }
+        } catch (e: Exception) {
+            "[]"
+        }
+    }
+
+    fun getRuntimeVersion(): String {
+        val py = synchronized(stateLock) { python } ?: return "Python 3.14"
+        return try {
+            py.getModule("interpreter").callAttr("get_runtime_version").toString()
+        } catch (e: Exception) {
+            "Python 3.14"
         }
     }
 

@@ -16,6 +16,7 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
+import android.content.Intent
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -23,9 +24,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pythrow.arm.R
 import com.pythrow.arm.core.AppOptimizer
 import com.pythrow.arm.databinding.ActivityOutputBinding
+import org.json.JSONArray
 import com.pythrow.arm.utils.PreferencesManager
 import com.pythrow.arm.utils.PythonExecutor
 import com.pythrow.arm.utils.SafeCodeExecutor
@@ -61,9 +64,12 @@ class OutputActivity : AppCompatActivity() {
     private var code: String = ""
     private var fileName: String = "Unknown"
     private var workspaceDir: String? = null
+    private var scriptArgs: String? = null
     private var runtimeMaxQueuedBytes: Int = MAX_QUEUED_BYTES
     private var runtimeMaxAccumulatedChars: Int = MAX_ACCUMULATED_BUFFER_SIZE
     private var currentSessionId: String = ""
+    private var latestVariablesJson: String = "[]"
+    private var detectedErrorLine: Int? = null
     private var isExecuting = false
     private var isWaitingForInput = false
     private val lineInputBuffer = StringBuilder()
@@ -352,7 +358,9 @@ class OutputActivity : AppCompatActivity() {
         fileName = intent.getStringExtra("file_name")?.takeIf { it.isNotBlank() } ?: "Unknown"
         workspaceDir = intent.getStringExtra("workspace_dir")?.takeIf { it.isNotBlank() }
             ?: File(cacheDir, "workspace_py").takeIf { it.exists() }?.absolutePath
-        binding.tvFileName.text = fileName
+        scriptArgs = intent.getStringExtra("script_args")?.takeIf { it.isNotBlank() }
+        binding.tvFileName.text = if (scriptArgs != null) "$fileName ($scriptArgs)" else fileName
+        binding.tvRuntimeVersion.text = PythonExecutor.getRuntimeVersion()
 
         val showExecutionTime = PreferencesManager.editorPreferences(applicationContext).getBoolean(
             PreferencesManager.KEY_SHOW_EXECUTION_TIME,
@@ -452,6 +460,16 @@ class OutputActivity : AppCompatActivity() {
             clearTerminal()
         }
 
+        binding.btnVariables.setOnClickListener {
+            showRuntimeVariablesDialog()
+        }
+
+        binding.layoutErrorJump.setOnClickListener {
+            val line = detectedErrorLine ?: return@setOnClickListener
+            setResult(RESULT_OK, Intent().putExtra("jump_to_line", line))
+            handleBackNavigation()
+        }
+
         // Play/Pause / Run/Pause Toggle Button
         binding.btnPlayPause.setOnClickListener {
             if (isExecuting) {
@@ -514,6 +532,10 @@ class OutputActivity : AppCompatActivity() {
 
         isExecuting = true
         isWaitingForInput = false
+        latestVariablesJson = "[]"
+        detectedErrorLine = null
+        binding.layoutErrorJump.visibility = View.GONE
+        binding.btnVariables.alpha = 0.45f
         synchronized(lineInputBuffer) {
             lineInputBuffer.setLength(0)
         }
@@ -535,7 +557,8 @@ class OutputActivity : AppCompatActivity() {
                         sessionId = sessionToRun,
                         workspaceDir = workspaceDir,
                         entryFileName = fileName,
-                        maxOutputChars = runtimeMaxAccumulatedChars
+                        maxOutputChars = runtimeMaxAccumulatedChars,
+                        scriptArgs = scriptArgs
                     )
                 }
 
@@ -545,14 +568,21 @@ class OutputActivity : AppCompatActivity() {
                 }
 
                 stopTimer()
+                latestVariablesJson = withContext(Dispatchers.IO) {
+                    PythonExecutor.getLastVariables(sessionToRun)
+                }
 
                 val status = result["status"] as? String ?: "completed"
                 val error = result["error"] as? String
+                val rawOutput = result["output"] as? String ?: synchronized(outputLock) {
+                    accumulatedOutputBuffer.toString()
+                }
 
                 showLoading(false)
                 isExecuting = false
                 isWaitingForInput = false
                 updatePlayPauseButton(false)
+                binding.btnVariables.alpha = 1.0f
 
                 when {
                     status == "timeout" || error == "Timeout" -> {
@@ -563,6 +593,7 @@ class OutputActivity : AppCompatActivity() {
                     }
                     status == "error" || error != null -> {
                         updateStatusBadge("Error", COLOR_ERROR_TEXT, COLOR_ERROR_BG)
+                        showTracebackJumpIfAvailable(rawOutput)
                     }
                     else -> {
                         updateStatusBadge("Completed", COLOR_SUCCESS_TEXT, COLOR_SUCCESS_BG)
@@ -577,12 +608,77 @@ class OutputActivity : AppCompatActivity() {
                 isExecuting = false
                 isWaitingForInput = false
                 updatePlayPauseButton(false)
+                binding.btnVariables.alpha = 1.0f
 
                 updateStatusBadge("Error", COLOR_ERROR_TEXT, COLOR_ERROR_BG)
                 writeToTerminal("\r\nExecution Error: ${e.localizedMessage ?: e.message}\r\n")
                 PythonExecutor.cancelSession(sessionToRun)
             }
         }
+    }
+
+    private fun showTracebackJumpIfAvailable(outputText: String) {
+        val pattern = Regex("""File "([^"]+)", line (\d+)""")
+        val matches = pattern.findAll(outputText).toList()
+        if (matches.isEmpty()) return
+
+        val baseFile = fileName.substringAfterLast('/')
+        val preferred = matches.lastOrNull { m ->
+            val f = m.groupValues[1]
+            f == "<string>" || f.endsWith("/$baseFile") || f == baseFile || f.endsWith("main.py")
+        } ?: matches.last()
+
+        val lineNum = preferred.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return
+        detectedErrorLine = lineNum
+        binding.tvErrorJumpMsg.text = "Exception at Ln $lineNum ($baseFile)"
+        binding.layoutErrorJump.visibility = View.VISIBLE
+    }
+
+    private fun showRuntimeVariablesDialog() {
+        if (isExecuting) {
+            Toast.makeText(this, "Variables inspectable once script finishes", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val jsonStr = latestVariablesJson.ifBlank { PythonExecutor.getLastVariables(currentSessionId) }
+        val entries = mutableListOf<Triple<String, String, String>>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "")
+                if (name.isEmpty()) continue
+                val type = obj.optString("type", "object")
+                val preview = obj.optString("preview", "")
+                val hasLen = obj.has("length") && !obj.isNull("length")
+                val typeTag = if (hasLen) "$type[${obj.optInt("length")}]" else type
+                entries.add(Triple(name, typeTag, preview))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed parsing runtime variables JSON: ${e.message}")
+        }
+
+        if (entries.isEmpty()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Runtime Variables")
+                .setMessage("No user variables recorded in this run.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        val labels = entries.map { (name, typeTag, preview) ->
+            "$name : $typeTag\n= $preview"
+        }.toTypedArray()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Runtime Variables (${entries.size})")
+            .setItems(labels) { _, which ->
+                val chosen = entries.getOrNull(which) ?: return@setItems
+                copyTextToClipboard(chosen.third)
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun scheduleFrameProcessing() {

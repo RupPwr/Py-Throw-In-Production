@@ -6,11 +6,13 @@ import importlib
 import json
 import os
 import queue
+import shlex
 import shutil
 import sys
 import threading
 import time
 import traceback
+import types
 from io import StringIO
 
 
@@ -150,6 +152,9 @@ _active_sessions = {}
 _thread_to_session = {}
 _registry_lock = threading.RLock()
 _current_active_session_id = None
+_last_variables_lock = threading.RLock()
+_last_variables_json = "[]"
+_session_variables_cache = {}
 
 
 def register_session(session):
@@ -289,6 +294,60 @@ def _evict_workspace_modules(abs_ws):
     importlib.invalidate_caches()
 
 
+def _capture_namespace_variables(namespace):
+    entries = []
+    try:
+        for key, val in namespace.items():
+            if not isinstance(key, str) or (key.startswith("__") and key.endswith("__")):
+                continue
+            if isinstance(val, types.ModuleType):
+                continue
+            type_name = type(val).__name__
+            if callable(val) and type_name in ("function", "type", "builtin_function_or_method"):
+                continue
+
+            length_val = None
+            if isinstance(val, (str, bytes, list, tuple, dict, set, frozenset)):
+                try:
+                    length_val = len(val)
+                except Exception:
+                    length_val = None
+
+            try:
+                raw_repr = repr(val)
+            except Exception as ex:
+                raw_repr = f"<repr error: {type(ex).__name__}>"
+
+            if len(raw_repr) > 120:
+                preview = raw_repr[:117] + "..."
+            else:
+                preview = raw_repr
+
+            entries.append({
+                "name": key,
+                "type": type_name,
+                "preview": preview,
+                "length": length_val,
+            })
+            if len(entries) >= 60:
+                break
+        entries.sort(key=lambda e: e["name"].lower())
+    except Exception:
+        pass
+    return json.dumps(entries)
+
+
+def get_last_variables(session_id=None):
+    with _last_variables_lock:
+        if session_id and str(session_id) in _session_variables_cache:
+            return _session_variables_cache[str(session_id)]
+        return _last_variables_json
+
+
+def get_runtime_version():
+    return f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+
+
 def execute_statement(
     code,
     callback=None,
@@ -297,7 +356,9 @@ def execute_statement(
     session_id=None,
     workspace_dir=None,
     entry_filename=None,
+    script_args=None,
 ):
+    global _last_variables_json
     if not code or code.isspace():
         return ["", "idle"]
 
@@ -308,8 +369,23 @@ def execute_statement(
     else:
         session_id = str(session_id)
 
+    with _last_variables_lock:
+        _last_variables_json = "[]"
+        if len(_session_variables_cache) > 16:
+            _session_variables_cache.clear()
+        _session_variables_cache[session_id] = "[]"
+
     abs_ws = os.path.abspath(workspace_dir) if workspace_dir and os.path.isdir(workspace_dir) else None
-    entry_path = os.path.join(abs_ws, entry_filename or "main.py") if abs_ws else None
+    entry_path = os.path.join(abs_ws, entry_filename or "main.py") if abs_ws else (entry_filename or "<string>")
+
+    parsed_args = []
+    if isinstance(script_args, (list, tuple)):
+        parsed_args = [str(a) for a in script_args]
+    elif isinstance(script_args, str) and script_args.strip():
+        try:
+            parsed_args = shlex.split(script_args)
+        except Exception:
+            parsed_args = script_args.strip().split()
 
     session = ExecutionSession(
         session_id,
@@ -335,12 +411,16 @@ def execute_statement(
     execution_result = [None, None]
 
     def _run():
+        global _last_variables_json
         tid = threading.current_thread().ident
         session.thread_ident = tid
         with _registry_lock:
             _thread_to_session[tid] = session.session_id
 
         added_sys_path = False
+        old_argv = list(sys.argv)
+        sys.argv = [entry_path] + parsed_args
+
         if abs_ws:
             _evict_workspace_modules(abs_ws)
             if abs_ws not in sys.path:
@@ -385,6 +465,14 @@ def execute_statement(
             execution_result[1] = "error"
             session.is_complete = True
         finally:
+            try:
+                snap_json = _capture_namespace_variables(session.namespace)
+                with _last_variables_lock:
+                    _last_variables_json = snap_json
+                    _session_variables_cache[session.session_id] = snap_json
+            except Exception:
+                pass
+            sys.argv = old_argv
             if abs_ws:
                 _evict_workspace_modules(abs_ws)
                 if added_sys_path and abs_ws in sys.path:
@@ -548,6 +636,29 @@ def analyze_code(source):
                 "message": f"Unused import '{name}'",
             })
 
+    _SHADOWED_BUILTINS = {
+        "list", "dict", "set", "tuple", "str", "int", "float", "bool",
+        "len", "sum", "min", "max", "id", "input", "print", "open", "type", "range"
+    }
+
+    def _check_unreachable(stmt_list):
+        if not isinstance(stmt_list, list):
+            return
+        terminated = False
+        for stmt in stmt_list:
+            if terminated:
+                diagnostics.append({
+                    "line": stmt.lineno,
+                    "col": stmt.col_offset + 1,
+                    "endCol": stmt.col_offset + 8,
+                    "severity": "warning",
+                    "code": "W005",
+                    "message": "Unreachable code after return/raise/break/continue",
+                })
+                break
+            if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                terminated = True
+
     for node in ast.walk(tree):
         if isinstance(node, ast.ExceptHandler) and node.type is None:
             diagnostics.append({
@@ -569,6 +680,42 @@ def analyze_code(source):
                     "code": "W003",
                     "message": "'while True:' has no 'break', 'return', or 'raise' exit",
                 })
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            all_defaults = list(node.args.defaults) + [d for d in node.args.kw_defaults if d is not None]
+            for dflt in all_defaults:
+                is_mutable_lit = isinstance(dflt, (ast.List, ast.Dict, ast.Set))
+                is_mutable_call = (
+                    isinstance(dflt, ast.Call)
+                    and isinstance(dflt.func, ast.Name)
+                    and dflt.func.id in ("list", "dict", "set")
+                )
+                if is_mutable_lit or is_mutable_call:
+                    diagnostics.append({
+                        "line": dflt.lineno,
+                        "col": dflt.col_offset + 1,
+                        "endCol": dflt.col_offset + 4,
+                        "severity": "warning",
+                        "code": "W004",
+                        "message": f"Mutable default argument in '{node.name}()'; use None instead",
+                    })
+        elif isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name) and tgt.id in _SHADOWED_BUILTINS:
+                    diagnostics.append({
+                        "line": node.lineno,
+                        "col": tgt.col_offset + 1,
+                        "endCol": tgt.col_offset + 1 + len(tgt.id),
+                        "severity": "warning",
+                        "code": "W006",
+                        "message": f"Shadows Python built-in name '{tgt.id}'",
+                    })
+
+        if hasattr(node, "body") and isinstance(getattr(node, "body"), list):
+            _check_unreachable(node.body)
+        if hasattr(node, "orelse") and isinstance(getattr(node, "orelse"), list):
+            _check_unreachable(node.orelse)
+        if hasattr(node, "finalbody") and isinstance(getattr(node, "finalbody"), list):
+            _check_unreachable(node.finalbody)
 
     diagnostics.sort(key=lambda d: (d["line"], d["col"]))
     return json.dumps({"diagnostics": diagnostics, "symbols": symbols})

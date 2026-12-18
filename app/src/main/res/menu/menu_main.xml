@@ -22,6 +22,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_goto"
+        android:title="Go to Line / Symbol"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_outline"
         android:title="Structure Outline"
         android:icon="@drawable/ic_code_file"
@@ -35,6 +40,11 @@
     <item
         android:id="@+id/menu_snippets"
         android:title="Insert Python Snippet"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_run_args"
+        android:title="Run with Arguments (sys.argv)"
         app:showAsAction="never" />
 
     <item

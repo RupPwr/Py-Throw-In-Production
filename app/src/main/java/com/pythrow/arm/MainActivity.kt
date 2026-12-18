@@ -101,6 +101,17 @@ class MainActivity : AppCompatActivity() {
         "{", "}", "#", "_", "\\", "\"", "'", "@"
     )
 
+    private val outputLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val line = result.data?.getIntExtra("jump_to_line", -1) ?: -1
+            if (line > 0) {
+                SoraEditorManager.jumpToLine(binding.editor, line, selectFullLine = true)
+            }
+        }
+    }
+
     private val folderPickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
@@ -377,44 +388,15 @@ class MainActivity : AppCompatActivity() {
 
         // Run Button on Top Bar
         binding.btnRun.setOnClickListener {
-            val code = binding.editor.text.toString().trim()
-            if (code.isEmpty()) {
-                Toast.makeText(this, "Enter Python code first!", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+            launchPythonExecution(scriptArgs = null)
+        }
 
-            val currentName = if (isEditingFile && !editingFileName.isNullOrEmpty()) {
-                editingFileName!!
-            } else {
-                binding.toolbarFileName.text?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown"
-            }
-            val fullCode = binding.editor.text.toString()
-            val historyKey = currentHistoryKey()
+        binding.textCursorPos.setOnClickListener {
+            showGoToLineDialog()
+        }
 
-            binding.btnRun.isEnabled = false
-            lifecycleScope.launch {
-                val wsDir = withContext(Dispatchers.IO) {
-                    LocalHistoryManager.saveSnapshot(applicationContext, historyKey, fullCode, "Before run")
-                    if (fileUtils.isFolderSelected()) {
-                        fileUtils.syncWorkspaceToCache(currentName, fullCode).absolutePath
-                    } else {
-                        val cacheWs = fileUtils.getWorkspaceCacheDir()
-                        if (currentName.endsWith(".py", ignoreCase = true)) {
-                            java.io.File(cacheWs, currentName).writeText(fullCode)
-                        }
-                        cacheWs.absolutePath
-                    }
-                }
-                binding.btnRun.isEnabled = true
-
-                startActivity(
-                    Intent(this@MainActivity, OutputActivity::class.java).apply {
-                        putExtra("code", code)
-                        putExtra("file_name", currentName)
-                        putExtra("workspace_dir", wsDir)
-                    }
-                )
-            }
+        binding.toolbarFileName.setOnClickListener {
+            showQuickWorkspaceSwitcher()
         }
 
         binding.btnUndo.setOnClickListener {
@@ -1349,6 +1331,155 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun launchPythonExecution(scriptArgs: String?) {
+        val code = binding.editor.text.toString().trim()
+        if (code.isEmpty()) {
+            Toast.makeText(this, "Enter Python code first!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val currentName = when {
+            isEditingFile && !editingFileName.isNullOrEmpty() -> editingFileName!!
+            !previewTitle.isNullOrBlank() -> previewTitle!!
+            else -> "Unknown"
+        }
+        val fullCode = binding.editor.text.toString()
+        val historyKey = currentHistoryKey()
+
+        binding.btnRun.isEnabled = false
+        lifecycleScope.launch {
+            val wsDir = withContext(Dispatchers.IO) {
+                LocalHistoryManager.saveSnapshot(applicationContext, historyKey, fullCode, "Before run")
+                if (fileUtils.isFolderSelected()) {
+                    fileUtils.syncWorkspaceToCache(currentName, fullCode).absolutePath
+                } else {
+                    val cacheWs = fileUtils.getWorkspaceCacheDir()
+                    if (currentName.endsWith(".py", ignoreCase = true)) {
+                        java.io.File(cacheWs, currentName).writeText(fullCode)
+                    }
+                    cacheWs.absolutePath
+                }
+            }
+            binding.btnRun.isEnabled = true
+
+            outputLauncher.launch(
+                Intent(this@MainActivity, OutputActivity::class.java).apply {
+                    putExtra("code", code)
+                    putExtra("file_name", currentName)
+                    putExtra("workspace_dir", wsDir)
+                    if (!scriptArgs.isNullOrBlank()) {
+                        putExtra("script_args", scriptArgs)
+                    }
+                }
+            )
+        }
+    }
+
+    private fun showRunWithArgsDialog() {
+        val code = binding.editor.text.toString().trim()
+        if (code.isEmpty()) {
+            Toast.makeText(this, "Enter Python code first!", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val input = EditText(this).apply {
+            hint = "e.g. --mode fast input.txt \"hello world\""
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_muted))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Run with CLI Arguments (sys.argv)")
+            .setMessage("Arguments passed after script name:")
+            .setView(input)
+            .setPositiveButton("Run") { _, _ ->
+                launchPythonExecution(input.text?.toString()?.trim())
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showGoToLineDialog() {
+        val totalLines = binding.editor.text.lineCount.coerceAtLeast(1)
+        val input = EditText(this).apply {
+            hint = "Line number (1 - $totalLines)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_muted))
+        }
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("Go to Line (1 - $totalLines)")
+            .setView(input)
+            .setPositiveButton("Go") { _, _ ->
+                val target = input.text?.toString()?.trim()?.toIntOrNull()
+                if (target != null && target in 1..totalLines) {
+                    SoraEditorManager.jumpToLine(binding.editor, target, selectFullLine = false)
+                } else {
+                    Toast.makeText(this, "Enter a line between 1 and $totalLines", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+
+        if (latestSymbols.isNotEmpty()) {
+            builder.setNeutralButton("Symbols (${latestSymbols.size})") { _, _ ->
+                displayStructureOutlineDialog()
+            }
+        }
+        builder.show()
+    }
+
+    private fun showQuickWorkspaceSwitcher() {
+        if (!fileUtils.isFolderSelected()) {
+            openFileManager()
+            return
+        }
+        lifecycleScope.launch {
+            val files = fileUtils.getAllPythonFiles()
+            if (files.isEmpty()) {
+                Toast.makeText(this@MainActivity, "No files in workspace yet", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val names = files.mapNotNull { it.name }.toTypedArray()
+            if (names.isEmpty()) return@launch
+
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("Switch Workspace File (${names.size})")
+                .setItems(names) { _, which ->
+                    val chosenName = names[which]
+                    if (isEditingFile && chosenName == editingFileName) return@setItems
+                    val loadChosen = {
+                        lifecycleScope.launch {
+                            val loaded = fileUtils.readFile(chosenName).orEmpty()
+                            isEditingFile = true
+                            editingFileName = chosenName
+                            previewTitle = null
+                            binding.editor.setText(loaded)
+                            lastSavedContent = loaded
+                            hasUnsavedChanges = false
+                            updateToolbarFileName()
+                            updateCharCount()
+                            updateCursorPosition()
+                            loadLanguageSettings()
+                            updateUndoRedoButtons()
+                            runOfflineAnalysis()
+                        }
+                    }
+                    if (hasUnsavedChanges) {
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle("Unsaved Changes")
+                            .setMessage("Discard unsaved edits and open $chosenName?")
+                            .setPositiveButton("Open") { _, _ -> loadChosen() }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    } else {
+                        loadChosen()
+                    }
+                }
+                .setNeutralButton("File Manager") { _, _ -> openFileManager() }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+    }
+
     private fun showMenuFast() {
         val popup = androidx.appcompat.widget.PopupMenu(this, binding.btnMenu)
         popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
@@ -1357,9 +1488,11 @@ class MainActivity : AppCompatActivity() {
                 R.id.menu_save -> saveCode()
                 R.id.menu_new -> createNewFile()
                 R.id.menu_find -> openFindReplaceBar()
+                R.id.menu_goto -> showGoToLineDialog()
                 R.id.menu_outline -> showStructureOutline()
                 R.id.menu_format -> formatCurrentCode()
                 R.id.menu_snippets -> showSnippetsDialog()
+                R.id.menu_run_args -> showRunWithArgsDialog()
                 R.id.menu_repl -> showInteractiveRepl()
                 R.id.menu_history -> showLocalHistory()
                 R.id.menu_files -> openFileManager()
@@ -1710,15 +1843,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateToolbarFileName() {
-        binding.toolbarFileName.text = when {
+        val baseTitle = when {
             isEditingFile && !editingFileName.isNullOrEmpty() -> editingFileName
             !previewTitle.isNullOrBlank() -> previewTitle
             else -> "Unknown"
         }
+        binding.toolbarFileName.text = if (hasUnsavedChanges) "• $baseTitle" else baseTitle
     }
 
     private fun updateDirtyState(currentContent: String) {
-        hasUnsavedChanges = currentContent != lastSavedContent
+        val dirtyNow = currentContent != lastSavedContent
+        if (dirtyNow != hasUnsavedChanges) {
+            hasUnsavedChanges = dirtyNow
+            updateToolbarFileName()
+        } else {
+            hasUnsavedChanges = dirtyNow
+        }
         updateSaveButtonState()
     }
 
