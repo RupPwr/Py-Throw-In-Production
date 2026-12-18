@@ -1,24 +1,136 @@
 package com.pythrow.arm.core
 
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
+
+enum class DeviceTier {
+    LOW_END,
+    BALANCED,
+    HIGH_END
+}
+
+data class RuntimeBudget(
+    val tier: DeviceTier,
+    val totalRamMb: Long,
+    val cpuCores: Int,
+    val isLowRamDevice: Boolean,
+    val isPowerConstrained: Boolean,
+    val lintDebounceMs: Long,
+    val maxOutputChars: Int,
+    val maxQueuedTerminalBytes: Int,
+    val maxHistorySnapshots: Int,
+    val enableLigatures: Boolean,
+    val enableHardwareLayer: Boolean
+)
 
 object AppOptimizer {
     const val TAG = "AppOptimizer"
 
     /* ---------------- ENTERPRISE DISPATCHERS ---------------- */
-    // Custom Thread pools memory waste karte hain. Android ke default optimized dispatchers use karna best practice hai.
-    // SupervisorJob ensure karta hai ki agar ek task fail ho, toh baki tasks cancel na hon.
-
     private val cpuScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mainScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
-    /* ---------------- SMART DEBOUNCE & THROTTLE ---------------- */
-    // Handler/Runnable ki jagah hum Coroutine Job use kar rahe hain (High performance)
-
     private val debounceJobs = ConcurrentHashMap<String, Job>()
+
+    @Volatile
+    private var cachedBudget: RuntimeBudget? = null
+
+    @Volatile
+    private var lastBudgetCheckMs: Long = 0L
+    private const val BUDGET_CACHE_TTL_MS = 10_000L
+
+    /* ---------------- HARDWARE & THERMAL PROFILING ---------------- */
+
+    fun detectBudget(context: Context, forceRefresh: Boolean = false): RuntimeBudget {
+        val now = SystemClock.elapsedRealtime()
+        val existing = cachedBudget
+        if (!forceRefresh && existing != null && (now - lastBudgetCheckMs) < BUDGET_CACHE_TTL_MS) {
+            return existing
+        }
+
+        val appCtx = context.applicationContext
+        val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+
+        val totalRamMb = if (memInfo.totalMem > 0L) memInfo.totalMem / (1024L * 1024L) else 4096L
+        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val lowRamFlag = am?.isLowRamDevice == true
+        val powerConstrained = isPowerOrThermalConstrained(appCtx)
+
+        val tier = when {
+            lowRamFlag || totalRamMb < 3200L || cores <= 4 || powerConstrained -> DeviceTier.LOW_END
+            totalRamMb >= 6000L && cores >= 8 -> DeviceTier.HIGH_END
+            else -> DeviceTier.BALANCED
+        }
+
+        val budget = when (tier) {
+            DeviceTier.LOW_END -> RuntimeBudget(
+                tier = tier,
+                totalRamMb = totalRamMb,
+                cpuCores = cores,
+                isLowRamDevice = lowRamFlag,
+                isPowerConstrained = powerConstrained,
+                lintDebounceMs = 700L,
+                maxOutputChars = 150_000,
+                maxQueuedTerminalBytes = 2 * 1024 * 1024,
+                maxHistorySnapshots = 10,
+                enableLigatures = false,
+                enableHardwareLayer = false
+            )
+            DeviceTier.BALANCED -> RuntimeBudget(
+                tier = tier,
+                totalRamMb = totalRamMb,
+                cpuCores = cores,
+                isLowRamDevice = lowRamFlag,
+                isPowerConstrained = powerConstrained,
+                lintDebounceMs = 400L,
+                maxOutputChars = 350_000,
+                maxQueuedTerminalBytes = 4 * 1024 * 1024,
+                maxHistorySnapshots = 20,
+                enableLigatures = false,
+                enableHardwareLayer = true
+            )
+            DeviceTier.HIGH_END -> RuntimeBudget(
+                tier = tier,
+                totalRamMb = totalRamMb,
+                cpuCores = cores,
+                isLowRamDevice = lowRamFlag,
+                isPowerConstrained = powerConstrained,
+                lintDebounceMs = 240L,
+                maxOutputChars = 500_000,
+                maxQueuedTerminalBytes = 8 * 1024 * 1024,
+                maxHistorySnapshots = 30,
+                enableLigatures = true,
+                enableHardwareLayer = true
+            )
+        }
+
+        cachedBudget = budget
+        lastBudgetCheckMs = now
+        return budget
+    }
+
+    fun isPowerOrThermalConstrained(context: Context): Boolean {
+        val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return false
+        if (pm.isPowerSaveMode) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /* ---------------- SMART DEBOUNCE & THROTTLE ---------------- */
 
     fun smartDebounce(
         key: String,
@@ -90,17 +202,12 @@ object AppOptimizer {
         try {
             block()
         } catch (e: Throwable) {
-            // Enterprise standard: Never swallow exceptions completely, always log them
             Log.e(TAG, "Safe block caught exception", e)
         }
     }
 
     /* ---------------- AUTO TEXT OPTIMIZATION ---------------- */
 
-    /**
-     * Heavy editor-related calls ko internally merge karta hai
-     * bina Activity change ke
-     */
     fun optimizeEditorCallbacks(
         updateChars: () -> Unit,
         updateLines: () -> Unit,
@@ -124,9 +231,8 @@ object AppOptimizer {
     fun clear() {
         debounceJobs.values.forEach { it.cancel() }
         debounceJobs.clear()
+        cachedBudget = null
 
-        // Architect Rule: Singleton object mein scope cancel nahi karte,
-        // sirf uske andar chal rahe jobs (children) cancel karte hain, taaki baad mein dobara use ho sake.
         cpuScope.coroutineContext.cancelChildren()
         ioScope.coroutineContext.cancelChildren()
         mainScope.coroutineContext.cancelChildren()

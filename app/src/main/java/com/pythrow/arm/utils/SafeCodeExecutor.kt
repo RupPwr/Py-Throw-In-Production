@@ -7,7 +7,8 @@ object SafeCodeExecutor {
     private const val TAG = "SafeCodeExecutor"
 
     private val dangerousPatterns = listOf(
-        DangerousPattern("""(\d+)\s*\*\*\s*(\d{6,})""", "Exponent too large (>100000)", PatternType.CRITICAL),
+        DangerousPattern("""(\d+)\s*\*\*\s*(\d{5,})""", "Exponent too large (>= 100,000)", PatternType.CRITICAL),
+        DangerousPattern("""pow\(\s*(\d+)\s*,\s*(\d{5,})\s*\)""", "pow() exponent too large (>= 100,000)", PatternType.CRITICAL),
         DangerousPattern("""(\d{4,})\s*\*\*\s*(\d{4,})""", "Both base and exponent too large", PatternType.CRITICAL),
         DangerousPattern("""\[.*\]\s*\*\s*(\d{8,})""", "List memory allocation too large", PatternType.CRITICAL),
         DangerousPattern("\".*\"\\s*\\*\\s*(\\d{8,})", "String memory allocation too large", PatternType.CRITICAL),
@@ -25,15 +26,50 @@ object SafeCodeExecutor {
         val type: PatternType
     )
 
+    private fun stripComments(code: String): String {
+        val sb = StringBuilder(code.length)
+        var inSingle = false
+        var inDouble = false
+        var i = 0
+        while (i < code.length) {
+            val ch = code[i]
+            if (ch == '\\' && i + 1 < code.length && (inSingle || inDouble)) {
+                sb.append(ch).append(code[i + 1])
+                i += 2
+                continue
+            }
+            if (ch == '\'' && !inDouble) {
+                inSingle = !inSingle
+                sb.append(ch)
+            } else if (ch == '"' && !inSingle) {
+                inDouble = !inDouble
+                sb.append(ch)
+            } else if (ch == '#' && !inSingle && !inDouble) {
+                while (i < code.length && code[i] != '\n') i++
+                if (i < code.length) sb.append('\n')
+            } else {
+                sb.append(ch)
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
     fun validateCode(code: String): ValidationResult {
         if (code.isBlank()) {
             return ValidationResult(true, "")
         }
 
+        val sanitized = stripComments(code)
         for (dangerous in dangerousPatterns) {
             try {
                 val regex = Regex(dangerous.pattern, RegexOption.IGNORE_CASE)
-                if (!regex.containsMatchIn(code)) continue
+                val match = regex.find(sanitized) ?: continue
+
+                if (dangerous.pattern.contains("**") || dangerous.pattern.startsWith("pow")) {
+                    val exp = match.groupValues.getOrNull(2)?.toLongOrNull() ?: 0L
+                    if (exp in 1L..99_999L && !dangerous.pattern.contains("{4,}")) continue
+                }
 
                 Log.w(TAG, "Dangerous pattern detected: ${dangerous.message}")
                 if (dangerous.type == PatternType.CRITICAL) {

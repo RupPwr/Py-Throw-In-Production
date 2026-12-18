@@ -76,7 +76,10 @@ object PythonExecutor {
         code: String,
         callback: TerminalOutputCallback? = null,
         timeout: Int = DEFAULT_TIMEOUT,
-        sessionId: String? = null
+        sessionId: String? = null,
+        workspaceDir: String? = null,
+        entryFileName: String? = null,
+        maxOutputChars: Int = 500000
     ): Map<String, Any?> {
         val py = synchronized(stateLock) { python } ?: return notInitializedResult(callback)
 
@@ -129,8 +132,10 @@ object PythonExecutor {
                     code,
                     sessionBoundCallback,
                     timeout,
-                    500000,
-                    assignedSessionId
+                    maxOutputChars,
+                    assignedSessionId,
+                    workspaceDir,
+                    entryFileName
                 )
             }
 
@@ -314,6 +319,46 @@ object PythonExecutor {
             status == "waiting"
         } catch (e: Exception) {
             false
+        }
+    }
+
+    fun analyzeCode(source: String): String {
+        val py = synchronized(stateLock) { python } ?: return """{"diagnostics":[],"symbols":[]}"""
+        return try {
+            py.getModule("interpreter").callAttr("analyze_code", source).toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "AST analyze error: ${e.message}")
+            """{"diagnostics":[],"symbols":[]}"""
+        }
+    }
+
+    fun formatCode(source: String): String {
+        val py = synchronized(stateLock) { python } ?: return source
+        return try {
+            py.getModule("interpreter").callAttr("format_code", source).toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "Format code error: ${e.message}")
+            source
+        }
+    }
+
+    fun replEval(statement: String, workspaceDir: String? = null, reset: Boolean = false): String {
+        val py = synchronized(stateLock) { python }
+            ?: return """{"output":"","error":"Python not initialized","incomplete":false}"""
+        return try {
+            py.getModule("interpreter").callAttr("repl_eval", statement, workspaceDir, reset).toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "REPL eval error: ${e.message}")
+            """{"output":"","error":"${(e.message ?: "REPL error").replace("\"", "'")}","incomplete":false}"""
+        }
+    }
+
+    fun getDotCompletions(beforeCursor: String, source: String, workspaceDir: String? = null): String {
+        val py = synchronized(stateLock) { python } ?: return "[]"
+        return try {
+            py.getModule("interpreter").callAttr("get_dot_completions", beforeCursor, source, workspaceDir).toString()
+        } catch (e: Exception) {
+            "[]"
         }
     }
 

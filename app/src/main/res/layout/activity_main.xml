@@ -26,7 +26,7 @@
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:paddingHorizontal="16dp">
+                android:paddingHorizontal="14dp">
 
                 <TextView
                     android:id="@+id/text_title"
@@ -48,25 +48,38 @@
                     android:layout_height="wrap_content"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <!-- Run Button on Top Bar (Replaces Save Button) -->
+                    <!-- Quick Find & Replace Toggle -->
+                    <ImageButton
+                        android:id="@+id/btn_find"
+                        android:layout_width="40dp"
+                        android:layout_height="44dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_search"
+                        android:contentDescription="Find and Replace"
+                        android:scaleType="centerInside"
+                        app:tint="@color/app_text_secondary"
+                        android:layout_marginEnd="2dp" />
+
+                    <!-- Run Button on Top Bar -->
                     <ImageButton
                         android:id="@+id/btn_run"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_run"
                         android:contentDescription="Run Code"
                         android:scaleType="centerInside"
                         app:tint="@color/app_accent"
-                        android:layout_marginEnd="4dp" />
+                        android:layout_marginEnd="2dp" />
 
                     <!-- 3-Dots Menu Button -->
                     <ImageButton
                         android:id="@+id/btn_menu"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_more_vert"
                         android:contentDescription="More options"
@@ -82,8 +95,8 @@
                     android:layout_toEndOf="@id/text_title"
                     android:layout_toStartOf="@id/layout_main_actions"
                     android:layout_centerVertical="true"
-                    android:layout_marginStart="12dp"
-                    android:layout_marginEnd="12dp">
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp">
 
                     <TextView
                         android:id="@+id/toolbarFileName"
@@ -104,6 +117,158 @@
             </RelativeLayout>
         </LinearLayout>
     </FrameLayout>
+
+    <!-- Collapsible Find & Replace Bar -->
+    <LinearLayout
+        android:id="@+id/layout_find_replace"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/app_surface_elevated"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/et_find_query"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="@color/app_surface"
+                android:hint="Find in file..."
+                android:imeOptions="actionSearch"
+                android:inputType="textNoSuggestions"
+                android:paddingHorizontal="10dp"
+                android:singleLine="true"
+                android:textColor="@color/app_text_primary"
+                android:textColorHint="@color/app_text_muted"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tv_find_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="6dp"
+                android:text="0/0"
+                android:textColor="@color/app_text_muted"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btn_find_case"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_quick_key_item"
+                android:gravity="center"
+                android:paddingHorizontal="8dp"
+                android:text="Aa"
+                android:textColor="@color/app_text_secondary"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:typeface="monospace" />
+
+            <TextView
+                android:id="@+id/btn_find_regex"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_quick_key_item"
+                android:gravity="center"
+                android:paddingHorizontal="8dp"
+                android:text=".*"
+                android:textColor="@color/app_text_secondary"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:typeface="monospace" />
+
+            <TextView
+                android:id="@+id/btn_find_prev"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_quick_key_item"
+                android:gravity="center"
+                android:text="▲"
+                android:textColor="@color/app_text_secondary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btn_find_next"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="2dp"
+                android:background="@drawable/bg_quick_key_item"
+                android:gravity="center"
+                android:text="▼"
+                android:textColor="@color/app_text_secondary"
+                android:textSize="11sp" />
+
+            <ImageButton
+                android:id="@+id/btn_close_find"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Close Find"
+                android:padding="7dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_close"
+                app:tint="@color/app_text_secondary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/et_replace_query"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:background="@color/app_surface"
+                android:hint="Replace with..."
+                android:imeOptions="actionDone"
+                android:inputType="textNoSuggestions"
+                android:paddingHorizontal="10dp"
+                android:singleLine="true"
+                android:textColor="@color/app_text_primary"
+                android:textColorHint="@color/app_text_muted"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/btn_replace_one"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_quick_key_item"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Replace"
+                android:textColor="@color/app_text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btn_replace_all"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_quick_key_item"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="All"
+                android:textColor="@color/app_accent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!-- Editor Section -->
     <LinearLayout
@@ -140,7 +305,7 @@
                 android:paddingHorizontal="6dp" />
         </HorizontalScrollView>
 
-        <!-- Status & Undo/Redo Bar -->
+        <!-- Status, Diagnostics, REPL & Undo/Redo Bar -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/status_bar_card"
             android:layout_width="match_parent"
@@ -155,44 +320,111 @@
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="16dp">
+                android:paddingHorizontal="10dp">
+
+                <HorizontalScrollView
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:fillViewport="false"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btn_diagnostics"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:background="@drawable/bg_status_chip"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:singleLine="true"
+                            android:text="0 issues"
+                            android:textColor="@color/app_success"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/text_cursor_pos"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:singleLine="true"
+                            android:text="Ln 1, Col 1"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/text_char_count"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="0 chars"
+                            android:textColor="@color/app_text_muted"
+                            android:textSize="11sp" />
+
+                    </LinearLayout>
+                </HorizontalScrollView>
 
                 <TextView
-                    android:id="@+id/text_char_count"
+                    android:id="@+id/btn_repl"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0 characters"
-                    android:textColor="@color/text_smooth_white"
-                    android:textSize="12sp" />
+                    android:layout_height="32dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_quick_key_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="Python REPL"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="&gt;_"
+                    android:textColor="@color/app_cursor_sky_blue"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:typeface="monospace" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
+                <TextView
+                    android:id="@+id/btn_comment"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_quick_key_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="Toggle Comment"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="#"
+                    android:textColor="@color/app_text_secondary"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:typeface="monospace" />
 
                 <ImageButton
                     android:id="@+id/btn_undo"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="40dp"
+                    android:layout_height="44dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Undo"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_undo"
-                    android:tint="@color/md_theme_light_onSurfaceVariant" />
-
-                <View
-                    android:layout_width="8dp"
-                    android:layout_height="1dp" />
+                    app:tint="@color/md_theme_light_onSurfaceVariant" />
 
                 <ImageButton
                     android:id="@+id/btn_redo"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="40dp"
+                    android:layout_height="44dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Redo"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_redo"
-                    android:tint="@color/md_theme_light_onSurfaceVariant" />
+                    app:tint="@color/md_theme_light_onSurfaceVariant" />
 
             </LinearLayout>
 

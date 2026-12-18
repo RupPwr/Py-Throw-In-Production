@@ -1,6 +1,12 @@
+import ast
 import builtins
+import codeop
 import ctypes
+import importlib
+import json
+import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -23,7 +29,6 @@ def _raise_async_exception(thread_ident, exception_cls=KeyboardInterrupt):
         if res == 0:
             return False
         elif res > 1:
-            # If greater than 1, cleanup by resetting exception
             ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread_ident), None)
             return False
         return True
@@ -32,12 +37,14 @@ def _raise_async_exception(thread_ident, exception_cls=KeyboardInterrupt):
 
 
 class LiveTerminalWriter:
-    def __init__(self, session):
+    def __init__(self, session, max_output_chars=500000):
         self.session = session
+        self.max_output_chars = max(16384, int(max_output_chars or 500000))
+        self._chars_written = 0
+        self._truncated_notified = False
         self._line_counter = 0
 
     def write(self, text):
-        # 1. Immediate cancellation check
         if self.session.is_cancelled:
             raise KeyboardInterrupt("Execution cancelled")
 
@@ -46,13 +53,29 @@ class LiveTerminalWriter:
 
         text_str = str(text)
 
-        # 2. Write to session internal buffer
+        if self._chars_written >= self.max_output_chars:
+            if not self._truncated_notified:
+                self._truncated_notified = True
+                notice = "\n[Output truncated to protect device memory]\n"
+                cb = self.session.callback
+                if cb is not None and not self.session.is_cancelled:
+                    try:
+                        cb.write(notice)
+                    except Exception:
+                        pass
+            return
+
+        remaining = self.max_output_chars - self._chars_written
+        if len(text_str) > remaining:
+            text_str = text_str[:remaining]
+
+        self._chars_written += len(text_str)
+
         try:
             self.session.output_buffer.write(text_str)
         except Exception:
             pass
 
-        # 3. Stream directly to Java/Kotlin callback if session is active and not cancelled
         cb = self.session.callback
         if cb is not None and not self.session.is_cancelled:
             try:
@@ -60,11 +83,9 @@ class LiveTerminalWriter:
             except Exception:
                 pass
 
-        # 4. Check again in case cancellation occurred during callback dispatch
         if self.session.is_cancelled:
             raise KeyboardInterrupt("Execution cancelled")
 
-        # Micro-throttle on frequent newlines during massive tight loops
         if "\n" in text_str:
             self._line_counter += 1
             if self._line_counter % 30 == 0:
@@ -78,7 +99,7 @@ class LiveTerminalWriter:
 
 
 class ExecutionSession:
-    def __init__(self, session_id, code, callback=None):
+    def __init__(self, session_id, code, callback=None, max_output_chars=500000, entry_file=None):
         self.session_id = str(session_id)
         self.code = code
         self.callback = callback
@@ -87,22 +108,23 @@ class ExecutionSession:
             "__name__": "__main__",
             "__doc__": None,
             "__package__": None,
+            "__file__": entry_file or "<string>",
         }
         self.output_buffer = StringIO()
         self.input_queue = queue.Queue()
         self.waiting_for_input = False
         self.is_cancelled = False
         self.is_complete = False
-        self.status = "IDLE"  # IDLE, RUNNING, COMPLETED, FAILED, CANCELLED, TIMEOUT
+        self.status = "IDLE"
         self.worker_thread = None
         self.thread_ident = None
         self.bytecode = None
         self.syntax_error = None
-        self.writer = LiveTerminalWriter(self)
+        self.writer = LiveTerminalWriter(self, max_output_chars=max_output_chars)
         self._lock = threading.RLock()
 
         try:
-            self.bytecode = compile(code, "<string>", "exec")
+            self.bytecode = compile(code, entry_file or "<string>", "exec")
         except SyntaxError:
             self.syntax_error = traceback.format_exc()
         except Exception:
@@ -115,21 +137,17 @@ class ExecutionSession:
             self.is_cancelled = True
             self.waiting_for_input = False
             self.status = "CANCELLED"
-            # Detach callback so no further writes reach Java/Kotlin UI
             self.callback = None
-            # Unblock any pending input() wait
             try:
                 self.input_queue.put_nowait("")
             except Exception:
                 pass
-            # Terminate running thread immediately via async exception
             if self.thread_ident and self.worker_thread and self.worker_thread.is_alive():
                 _raise_async_exception(self.thread_ident, KeyboardInterrupt)
 
 
-# Session registry & multiplexed stream management
-_active_sessions = {}       # session_id -> ExecutionSession
-_thread_to_session = {}     # thread_ident -> session_id
+_active_sessions = {}
+_thread_to_session = {}
 _registry_lock = threading.RLock()
 _current_active_session_id = None
 
@@ -168,10 +186,6 @@ def get_session_for_current_thread():
 
 
 class MultiplexedStream:
-    """
-    Thread-safe stream that routes stdout/stderr to the appropriate session's LiveTerminalWriter.
-    Guarantees that old or terminated execution threads can never write to new execution sessions.
-    """
     def __init__(self, default_stream):
         self.default_stream = default_stream
 
@@ -192,7 +206,6 @@ class MultiplexedStream:
             self.default_stream.flush()
 
 
-# Replace sys.stdout and sys.stderr with MultiplexedStream once
 _original_stdout = sys.stdout
 _original_stderr = sys.stderr
 sys.stdout = MultiplexedStream(_original_stdout)
@@ -207,7 +220,6 @@ def custom_input(prompt=""):
     if prompt:
         print(prompt, end="", flush=True)
 
-    # Check if input is already queued
     try:
         return str(session.input_queue.get_nowait())
     except queue.Empty:
@@ -215,7 +227,6 @@ def custom_input(prompt=""):
 
     session.waiting_for_input = True
 
-    # Notify Android UI that input is requested
     cb = session.callback
     if cb is not None and hasattr(cb, "onWaitingForInput"):
         try:
@@ -223,7 +234,6 @@ def custom_input(prompt=""):
         except Exception:
             pass
 
-    # Wait for user input from queue in background thread
     while session.waiting_for_input and not session.is_cancelled:
         try:
             user_val = session.input_queue.get(timeout=0.2)
@@ -238,12 +248,10 @@ def custom_input(prompt=""):
     return ""
 
 
-# Override Python's builtin input with custom non-blocking live terminal input
 builtins.input = custom_input
 
 
 def reset_interpreter():
-    """Cancels all active sessions and cleans up registry."""
     cancel_execution()
     with _registry_lock:
         _active_sessions.clear()
@@ -253,10 +261,6 @@ def reset_interpreter():
 
 
 def cancel_execution(session_id=None):
-    """
-    Terminates the specified session or all active sessions.
-    Immediately cancels the Python thread and detaches callbacks.
-    """
     with _registry_lock:
         if session_id:
             session = _active_sessions.get(str(session_id))
@@ -267,15 +271,36 @@ def cancel_execution(session_id=None):
                 s.cancel()
 
 
-def execute_statement(code, callback=None, timeout=300, max_output_chars=500000, session_id=None):
-    """
-    Executes Python code in a dedicated ExecutionSession.
-    Guarantees thread-level isolation, real cancellation on Back, and output protection.
-    """
+def _evict_workspace_modules(abs_ws):
+    if not abs_ws:
+        return
+    for mod_name in list(sys.modules.keys()):
+        mod = sys.modules.get(mod_name)
+        mod_file = getattr(mod, "__file__", None)
+        if mod_file:
+            try:
+                if os.path.abspath(mod_file).startswith(abs_ws + os.sep):
+                    sys.modules.pop(mod_name, None)
+            except Exception:
+                pass
+    pycache_dir = os.path.join(abs_ws, "__pycache__")
+    if os.path.isdir(pycache_dir):
+        shutil.rmtree(pycache_dir, ignore_errors=True)
+    importlib.invalidate_caches()
+
+
+def execute_statement(
+    code,
+    callback=None,
+    timeout=300,
+    max_output_chars=500000,
+    session_id=None,
+    workspace_dir=None,
+    entry_filename=None,
+):
     if not code or code.isspace():
         return ["", "idle"]
 
-    # Cancel any previous running session before starting a new one
     cancel_execution()
 
     if session_id is None:
@@ -283,7 +308,16 @@ def execute_statement(code, callback=None, timeout=300, max_output_chars=500000,
     else:
         session_id = str(session_id)
 
-    session = ExecutionSession(session_id, code, callback)
+    abs_ws = os.path.abspath(workspace_dir) if workspace_dir and os.path.isdir(workspace_dir) else None
+    entry_path = os.path.join(abs_ws, entry_filename or "main.py") if abs_ws else None
+
+    session = ExecutionSession(
+        session_id,
+        code,
+        callback,
+        max_output_chars=max_output_chars,
+        entry_file=entry_path,
+    )
     register_session(session)
     session.status = "RUNNING"
 
@@ -305,6 +339,13 @@ def execute_statement(code, callback=None, timeout=300, max_output_chars=500000,
         session.thread_ident = tid
         with _registry_lock:
             _thread_to_session[tid] = session.session_id
+
+        added_sys_path = False
+        if abs_ws:
+            _evict_workspace_modules(abs_ws)
+            if abs_ws not in sys.path:
+                sys.path.insert(0, abs_ws)
+                added_sys_path = True
 
         try:
             if session.is_cancelled:
@@ -344,6 +385,13 @@ def execute_statement(code, callback=None, timeout=300, max_output_chars=500000,
             execution_result[1] = "error"
             session.is_complete = True
         finally:
+            if abs_ws:
+                _evict_workspace_modules(abs_ws)
+                if added_sys_path and abs_ws in sys.path:
+                    try:
+                        sys.path.remove(abs_ws)
+                    except ValueError:
+                        pass
             with _registry_lock:
                 _thread_to_session.pop(tid, None)
 
@@ -403,3 +451,268 @@ def get_waiting_status(session_id=None):
     if session is None or session.is_cancelled:
         return "ready"
     return "waiting" if session.waiting_for_input else "ready"
+
+
+# ==========================================================
+# Offline AST Analyzer, PEP-8 Formatter, REPL & Completions
+# ==========================================================
+
+def _has_loop_exit(body):
+    for node in ast.walk(ast.Module(body=body, type_ignores=[])):
+        if isinstance(node, (ast.Break, ast.Return, ast.Raise, ast.Yield, ast.YieldFrom)):
+            return True
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in ("exit", "quit"):
+                return True
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "exit":
+                return True
+    return False
+
+
+def analyze_code(source):
+    diagnostics = []
+    symbols = []
+    if not source or not source.strip():
+        return json.dumps({"diagnostics": diagnostics, "symbols": symbols})
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as e:
+        line = max(1, e.lineno or 1)
+        col = max(1, e.offset or 1)
+        diagnostics.append({
+            "line": line,
+            "col": col,
+            "endCol": max(col + 1, getattr(e, "end_offset", None) or (col + 1)),
+            "severity": "error",
+            "code": "E001",
+            "message": f"{type(e).__name__}: {e.msg}",
+        })
+        return json.dumps({"diagnostics": diagnostics, "symbols": symbols})
+    except Exception as e:
+        diagnostics.append({
+            "line": 1,
+            "col": 1,
+            "endCol": 2,
+            "severity": "error",
+            "code": "E000",
+            "message": str(e),
+        })
+        return json.dumps({"diagnostics": diagnostics, "symbols": symbols})
+
+    # Symbols outline (classes, methods, functions, module constants)
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            symbols.append({"name": node.name, "kind": "class", "line": node.lineno})
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    symbols.append({
+                        "name": f"{node.name}.{item.name}",
+                        "kind": "method",
+                        "line": item.lineno,
+                    })
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            symbols.append({"name": node.name, "kind": "function", "line": node.lineno})
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id.isupper():
+                    symbols.append({"name": target.id, "kind": "constant", "line": node.lineno})
+
+    # Used names across AST
+    used_names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            used_names.add(node.id)
+
+    imported_bindings = []
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                imported_bindings.append((bound, node.lineno, node.col_offset + 1))
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                bound = alias.asname or alias.name
+                imported_bindings.append((bound, node.lineno, node.col_offset + 1))
+
+    for name, ln, col in imported_bindings:
+        if not name.startswith("_") and name not in used_names:
+            diagnostics.append({
+                "line": ln,
+                "col": col,
+                "endCol": col + len(name),
+                "severity": "warning",
+                "code": "W001",
+                "message": f"Unused import '{name}'",
+            })
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ExceptHandler) and node.type is None:
+            diagnostics.append({
+                "line": node.lineno,
+                "col": node.col_offset + 1,
+                "endCol": node.col_offset + 7,
+                "severity": "warning",
+                "code": "W002",
+                "message": "Bare 'except:' catches system exits; specify 'except Exception:'",
+            })
+        elif isinstance(node, ast.While):
+            is_const_true = isinstance(node.test, ast.Constant) and node.test.value is True
+            if is_const_true and not _has_loop_exit(node.body):
+                diagnostics.append({
+                    "line": node.lineno,
+                    "col": node.col_offset + 1,
+                    "endCol": node.col_offset + 6,
+                    "severity": "warning",
+                    "code": "W003",
+                    "message": "'while True:' has no 'break', 'return', or 'raise' exit",
+                })
+
+    diagnostics.sort(key=lambda d: (d["line"], d["col"]))
+    return json.dumps({"diagnostics": diagnostics, "symbols": symbols})
+
+
+def format_code(source):
+    if source is None:
+        return ""
+    lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    formatted = []
+    blank_run = 0
+    for raw in lines:
+        expanded = raw.replace("\t", "    ").rstrip()
+        if expanded == "":
+            blank_run += 1
+            if blank_run <= 2:
+                formatted.append("")
+        else:
+            blank_run = 0
+            formatted.append(expanded)
+
+    while formatted and formatted[-1] == "":
+        formatted.pop()
+    return "\n".join(formatted) + ("\n" if formatted else "")
+
+
+_repl_lock = threading.Lock()
+_repl_namespace = {"__name__": "__main__", "__builtins__": builtins}
+
+
+def repl_eval(statement, workspace_dir=None, reset=False):
+    global _repl_namespace
+    with _repl_lock:
+        if reset:
+            _repl_namespace = {"__name__": "__main__", "__builtins__": builtins}
+            if not statement or not statement.strip():
+                return json.dumps({"output": "", "error": "", "incomplete": False})
+
+        src = (statement or "").rstrip()
+        if not src:
+            return json.dumps({"output": "", "error": "", "incomplete": False})
+
+        abs_ws = os.path.abspath(workspace_dir) if workspace_dir and os.path.isdir(workspace_dir) else None
+        added_ws = False
+        if abs_ws and abs_ws not in sys.path:
+            sys.path.insert(0, abs_ws)
+            added_ws = True
+
+        buf = StringIO()
+        old_out, old_err = sys.stdout, sys.stderr
+        sys.stdout = buf
+        sys.stderr = buf
+        err_text = ""
+        incomplete = False
+        try:
+            try:
+                code_obj = codeop.compile_command(src, "<repl>", "single")
+                if code_obj is None:
+                    incomplete = True
+                else:
+                    exec(code_obj, _repl_namespace)
+            except SyntaxError:
+                # Multi-line block fallback
+                try:
+                    code_obj = compile(src, "<repl>", "exec")
+                    exec(code_obj, _repl_namespace)
+                except BaseException:
+                    err_text = traceback.format_exc()
+            except BaseException:
+                err_text = traceback.format_exc()
+        finally:
+            sys.stdout = old_out
+            sys.stderr = old_err
+            if added_ws and abs_ws in sys.path:
+                try:
+                    sys.path.remove(abs_ws)
+                except ValueError:
+                    pass
+
+        return json.dumps({
+            "output": buf.getvalue(),
+            "error": err_text,
+            "incomplete": incomplete,
+        })
+
+
+def get_dot_completions(before_cursor, source="", workspace_dir=None):
+    results = []
+    seen = set()
+    line_text = (before_cursor or "").split("\n")[-1]
+    if "." not in line_text:
+        return json.dumps(results)
+
+    left_part, _, prefix = line_text.rpartition(".")
+    token = ""
+    for ch in reversed(left_part):
+        if ch.isalnum() or ch == "_":
+            token = ch + token
+        else:
+            break
+    if not token:
+        return json.dumps(results)
+
+    # Resolve alias imports from source AST
+    module_name = token
+    if source:
+        try:
+            tree = ast.parse(source)
+            for node in tree.body:
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        bound = alias.asname or alias.name.split(".")[0]
+                        if bound == token:
+                            module_name = alias.name
+        except Exception:
+            pass
+
+    abs_ws = os.path.abspath(workspace_dir) if workspace_dir and os.path.isdir(workspace_dir) else None
+    added_ws = False
+    if abs_ws and abs_ws not in sys.path:
+        sys.path.insert(0, abs_ws)
+        added_ws = True
+
+    try:
+        mod = importlib.import_module(module_name)
+        for attr in dir(mod):
+            if attr.startswith("_") or (prefix and not attr.startswith(prefix)):
+                continue
+            if attr in seen:
+                continue
+            seen.add(attr)
+            val = getattr(mod, attr, None)
+            kind = "function" if callable(val) else "property"
+            results.append({"label": attr, "kind": kind, "detail": f"{module_name}.{attr}"})
+            if len(results) >= 40:
+                break
+    except Exception:
+        pass
+    finally:
+        if added_ws and abs_ws in sys.path:
+            try:
+                sys.path.remove(abs_ws)
+            except ValueError:
+                pass
+
+    return json.dumps(results)
+

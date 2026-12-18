@@ -24,6 +24,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.pythrow.arm.R
+import com.pythrow.arm.core.AppOptimizer
 import com.pythrow.arm.databinding.ActivityOutputBinding
 import com.pythrow.arm.utils.PreferencesManager
 import com.pythrow.arm.utils.PythonExecutor
@@ -39,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
@@ -58,6 +60,9 @@ class OutputActivity : AppCompatActivity() {
 
     private var code: String = ""
     private var fileName: String = "Unknown"
+    private var workspaceDir: String? = null
+    private var runtimeMaxQueuedBytes: Int = MAX_QUEUED_BYTES
+    private var runtimeMaxAccumulatedChars: Int = MAX_ACCUMULATED_BUFFER_SIZE
     private var currentSessionId: String = ""
     private var isExecuting = false
     private var isWaitingForInput = false
@@ -339,8 +344,14 @@ class OutputActivity : AppCompatActivity() {
             PythonExecutor.initialize(applicationContext)
         }
 
-        // Setup File Name header
+        val budget = AppOptimizer.detectBudget(this)
+        runtimeMaxQueuedBytes = budget.maxQueuedTerminalBytes
+        runtimeMaxAccumulatedChars = budget.maxOutputChars
+
+        // Setup File Name header and local workspace module path
         fileName = intent.getStringExtra("file_name")?.takeIf { it.isNotBlank() } ?: "Unknown"
+        workspaceDir = intent.getStringExtra("workspace_dir")?.takeIf { it.isNotBlank() }
+            ?: File(cacheDir, "workspace_py").takeIf { it.exists() }?.absolutePath
         binding.tvFileName.text = fileName
 
         val showExecutionTime = PreferencesManager.editorPreferences(applicationContext).getBoolean(
@@ -521,7 +532,10 @@ class OutputActivity : AppCompatActivity() {
                         code = code,
                         callback = outputCallback,
                         timeout = executionTimeoutSeconds,
-                        sessionId = sessionToRun
+                        sessionId = sessionToRun,
+                        workspaceDir = workspaceDir,
+                        entryFileName = fileName,
+                        maxOutputChars = runtimeMaxAccumulatedChars
                     )
                 }
 
@@ -667,17 +681,17 @@ class OutputActivity : AppCompatActivity() {
         val formatted = text.replace("\r\n", "\n").replace("\n", "\r\n")
         val bytes = formatted.toByteArray(StandardCharsets.UTF_8)
 
-        // 2. Track in accumulated buffer for clipboard copy with memory limit
+        // 2. Track in accumulated buffer for clipboard copy with adaptive device RAM limit
         synchronized(outputLock) {
             accumulatedOutputBuffer.append(text)
-            if (accumulatedOutputBuffer.length > MAX_ACCUMULATED_BUFFER_SIZE) {
-                val trimLength = accumulatedOutputBuffer.length - (MAX_ACCUMULATED_BUFFER_SIZE / 2)
+            if (accumulatedOutputBuffer.length > runtimeMaxAccumulatedChars) {
+                val trimLength = accumulatedOutputBuffer.length - (runtimeMaxAccumulatedChars / 2)
                 accumulatedOutputBuffer.delete(0, trimLength)
             }
         }
 
         // 3. Backpressure memory bounds check
-        while (queuedBytesCount.get() > MAX_QUEUED_BYTES) {
+        while (queuedBytesCount.get() > runtimeMaxQueuedBytes) {
             val discarded = outputQueue.poll() ?: break
             queuedBytesCount.addAndGet(-discarded.size)
         }

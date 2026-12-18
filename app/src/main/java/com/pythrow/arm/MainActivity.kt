@@ -5,11 +5,16 @@ import android.content.SharedPreferences
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -31,24 +36,41 @@ import com.pythrow.arm.ui.activities.FileManagerActivity
 import com.pythrow.arm.ui.activities.OutputActivity
 import com.pythrow.arm.ui.activities.SettingsActivity
 import com.pythrow.arm.utils.FileUtils
+import com.pythrow.arm.utils.LocalHistoryManager
 import com.pythrow.arm.utils.PreferencesManager
 import com.pythrow.arm.utils.PythonExecutor
 import com.pythrow.arm.utils.RatingFeedbackManager
 import io.github.rosemoe.sora.event.ContentChangeEvent
+import io.github.rosemoe.sora.event.SelectionChangeEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    private data class DiagnosticItem(
+        val line: Int,
+        val col: Int,
+        val severity: String,
+        val code: String,
+        val message: String
+    )
+
+    private data class SymbolItem(
+        val name: String,
+        val kind: String,
+        val line: Int
+    )
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
     private lateinit var fileUtils: FileUtils
 
-    private var currentTextSize = 13f
+    private var currentTextSize = PreferencesManager.DEFAULT_FONT_SIZE
 
     private var isEditingFile = false
     private var editingFileName: String? = null
@@ -56,7 +78,18 @@ class MainActivity : AppCompatActivity() {
     private var lastSavedContent = ""
 
     private val charCountDebounceKey = "main_char_count"
+    private val lintDebounceKey = "main_ast_lint"
+    private val cursorDebounceKey = "main_cursor_pos"
     private var isKeyboardVisible = false
+
+    private var liveDiagnosticsEnabled = PreferencesManager.DEFAULT_LIVE_DIAGNOSTICS
+    private var latestDiagnostics: List<DiagnosticItem> = emptyList()
+    private var latestSymbols: List<SymbolItem> = emptyList()
+
+    private var findMatchesList: List<IntRange> = emptyList()
+    private var currentMatchIndex = -1
+    private var findCaseSensitive = false
+    private var findUseRegex = false
 
     private val quickKeySymbols = listOf(
         "+", "-", "*", "/", "%", "=", "==", "!=", "<", ">", "<=", ">=",
@@ -114,6 +147,10 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (binding.layoutFindReplace.visibility == View.VISIBLE) {
+                    closeFindReplaceBar()
+                    return
+                }
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
             }
@@ -151,6 +188,18 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         RatingFeedbackManager.onActivityPaused(this)
+        val content = binding.editor.text.toString()
+        if (hasUnsavedChanges && content.isNotBlank()) {
+            val key = currentHistoryKey()
+            lifecycleScope.launch(Dispatchers.IO) {
+                LocalHistoryManager.saveSnapshot(applicationContext, key, content, "Auto-pause")
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        BatteryOptimizer.trimOnLowMemory(applicationContext, level)
     }
 
     private fun setupEditor() {
@@ -158,6 +207,11 @@ class MainActivity : AppCompatActivity() {
             PreferencesManager.KEY_AUTO_INDENT,
             PreferencesManager.DEFAULT_AUTO_INDENT
         )
+        currentTextSize = prefs.getFloat(
+            PreferencesManager.KEY_FONT_SIZE,
+            PreferencesManager.DEFAULT_FONT_SIZE
+        )
+
         SoraEditorManager.setupEditor(
             editor = binding.editor,
             context = this,
@@ -169,11 +223,28 @@ class MainActivity : AppCompatActivity() {
             AppOptimizer.smartDebounce(charCountDebounceKey, 150) {
                 updateCharCount()
             }
+            val lintDelay = AppOptimizer.detectBudget(this).lintDebounceMs
+            AppOptimizer.smartDebounce(lintDebounceKey, lintDelay) {
+                runOfflineAnalysis()
+            }
+            if (binding.layoutFindReplace.visibility == View.VISIBLE) {
+                AppOptimizer.smartDebounce("main_find_refresh", 120) {
+                    refreshFindMatches(jumpToFirst = false)
+                }
+            }
             val currentContent = binding.editor.text.toString()
             updateDirtyState(currentContent)
             updateUndoRedoButtons()
         }
+
+        binding.editor.subscribeAlways(SelectionChangeEvent::class.java) {
+            AppOptimizer.smartDebounce(cursorDebounceKey, 60) {
+                updateCursorPosition()
+            }
+        }
+
         updateUndoRedoButtons()
+        updateCursorPosition()
     }
 
     private fun setupQuickKeysToolbar() {
@@ -243,6 +314,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        // Quick Find toggle on Top Bar
+        binding.btnFind.setOnClickListener {
+            if (binding.layoutFindReplace.visibility == View.VISIBLE) {
+                closeFindReplaceBar()
+            } else {
+                openFindReplaceBar()
+            }
+        }
+
         // Run Button on Top Bar
         binding.btnRun.setOnClickListener {
             val code = binding.editor.text.toString().trim()
@@ -256,13 +336,33 @@ class MainActivity : AppCompatActivity() {
             } else {
                 binding.toolbarFileName.text?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown"
             }
+            val fullCode = binding.editor.text.toString()
+            val historyKey = currentHistoryKey()
 
-            startActivity(
-                Intent(this, OutputActivity::class.java).apply {
-                    putExtra("code", code)
-                    putExtra("file_name", currentName)
+            binding.btnRun.isEnabled = false
+            lifecycleScope.launch {
+                val wsDir = withContext(Dispatchers.IO) {
+                    LocalHistoryManager.saveSnapshot(applicationContext, historyKey, fullCode, "Before run")
+                    if (fileUtils.isFolderSelected()) {
+                        fileUtils.syncWorkspaceToCache(currentName, fullCode).absolutePath
+                    } else {
+                        val cacheWs = fileUtils.getWorkspaceCacheDir()
+                        if (currentName.endsWith(".py", ignoreCase = true)) {
+                            java.io.File(cacheWs, currentName).writeText(fullCode)
+                        }
+                        cacheWs.absolutePath
+                    }
                 }
-            )
+                binding.btnRun.isEnabled = true
+
+                startActivity(
+                    Intent(this@MainActivity, OutputActivity::class.java).apply {
+                        putExtra("code", code)
+                        putExtra("file_name", currentName)
+                        putExtra("workspace_dir", wsDir)
+                    }
+                )
+            }
         }
 
         binding.btnUndo.setOnClickListener {
@@ -283,9 +383,229 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnComment.setOnClickListener {
+            if (SoraEditorManager.toggleComment(binding.editor)) {
+                updateUndoRedoButtons()
+            }
+        }
+
+        binding.btnDiagnostics.setOnClickListener {
+            showDiagnosticsDialog()
+        }
+
+        binding.btnRepl.setOnClickListener {
+            showInteractiveRepl()
+        }
+
         binding.btnMenu.setOnClickListener {
             showMenuFast()
         }
+
+        setupFindReplaceListeners()
+    }
+
+    private fun setupFindReplaceListeners() {
+        binding.btnCloseFind.setOnClickListener {
+            closeFindReplaceBar()
+        }
+
+        binding.btnFindCase.setOnClickListener {
+            findCaseSensitive = !findCaseSensitive
+            updateFindToggleVisuals()
+            refreshFindMatches(jumpToFirst = true)
+        }
+
+        binding.btnFindRegex.setOnClickListener {
+            findUseRegex = !findUseRegex
+            updateFindToggleVisuals()
+            refreshFindMatches(jumpToFirst = true)
+        }
+
+        binding.btnFindNext.setOnClickListener {
+            navigateFindMatch(step = 1)
+        }
+
+        binding.btnFindPrev.setOnClickListener {
+            navigateFindMatch(step = -1)
+        }
+
+        binding.btnReplaceOne.setOnClickListener {
+            replaceCurrentMatch()
+        }
+
+        binding.btnReplaceAll.setOnClickListener {
+            replaceAllMatches()
+        }
+
+        binding.etFindQuery.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                AppOptimizer.smartDebounce("find_typing", 90) {
+                    refreshFindMatches(jumpToFirst = true)
+                }
+            }
+        })
+
+        binding.etFindQuery.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                navigateFindMatch(step = 1)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun openFindReplaceBar() {
+        binding.layoutFindReplace.visibility = View.VISIBLE
+        val cursor = binding.editor.cursor
+        if (cursor.isSelected && cursor.leftLine == cursor.rightLine) {
+            val lineText = binding.editor.text.getLineString(cursor.leftLine)
+            val startCol = cursor.leftColumn.coerceIn(0, lineText.length)
+            val endCol = cursor.rightColumn.coerceIn(startCol, lineText.length)
+            val selected = lineText.substring(startCol, endCol)
+            if (selected.isNotEmpty() && selected.length <= 64) {
+                binding.etFindQuery.setText(selected)
+                binding.etFindQuery.setSelection(selected.length)
+            }
+        }
+        updateFindToggleVisuals()
+        refreshFindMatches(jumpToFirst = true)
+        binding.etFindQuery.requestFocus()
+    }
+
+    private fun closeFindReplaceBar() {
+        binding.layoutFindReplace.visibility = View.GONE
+        findMatchesList = emptyList()
+        currentMatchIndex = -1
+        binding.tvFindCount.text = "0/0"
+        binding.editor.requestFocus()
+    }
+
+    private fun updateFindToggleVisuals() {
+        val activeColor = ContextCompat.getColor(this, R.color.app_accent)
+        val inactiveColor = ContextCompat.getColor(this, R.color.app_text_secondary)
+        binding.btnFindCase.setTextColor(if (findCaseSensitive) activeColor else inactiveColor)
+        binding.btnFindRegex.setTextColor(if (findUseRegex) activeColor else inactiveColor)
+    }
+
+    private fun refreshFindMatches(jumpToFirst: Boolean) {
+        val query = binding.etFindQuery.text?.toString().orEmpty()
+        val text = binding.editor.text.toString()
+        findMatchesList = SoraEditorManager.findMatches(
+            text = text,
+            query = query,
+            caseSensitive = findCaseSensitive,
+            useRegex = findUseRegex
+        )
+
+        if (findMatchesList.isEmpty()) {
+            currentMatchIndex = -1
+            binding.tvFindCount.text = "0/0"
+            return
+        }
+
+        if (jumpToFirst || currentMatchIndex !in findMatchesList.indices) {
+            currentMatchIndex = 0
+        }
+        selectCurrentFindMatch(text)
+    }
+
+    private fun navigateFindMatch(step: Int) {
+        if (findMatchesList.isEmpty()) {
+            refreshFindMatches(jumpToFirst = true)
+            return
+        }
+        val size = findMatchesList.size
+        currentMatchIndex = ((currentMatchIndex + step) % size + size) % size
+        selectCurrentFindMatch(binding.editor.text.toString())
+    }
+
+    private fun selectCurrentFindMatch(text: String) {
+        val idx = currentMatchIndex
+        if (idx !in findMatchesList.indices) return
+        val range = findMatchesList[idx]
+        binding.tvFindCount.text = "${idx + 1}/${findMatchesList.size}"
+        val startPos = offsetToLineCol(text, range.first)
+        val endPos = offsetToLineCol(text, range.last + 1)
+        binding.editor.setSelectionRegion(startPos.first, startPos.second, endPos.first, endPos.second)
+    }
+
+    private fun replaceCurrentMatch() {
+        val query = binding.etFindQuery.text?.toString().orEmpty()
+        if (query.isEmpty()) return
+        if (findMatchesList.isEmpty()) {
+            refreshFindMatches(jumpToFirst = true)
+            return
+        }
+        val idx = currentMatchIndex.coerceIn(0, findMatchesList.lastIndex)
+        val range = findMatchesList[idx]
+        val replacement = binding.etReplaceQuery.text?.toString().orEmpty()
+        val text = binding.editor.text.toString()
+        if (range.first > range.last || range.last >= text.length) {
+            refreshFindMatches(jumpToFirst = true)
+            return
+        }
+        val startPos = offsetToLineCol(text, range.first)
+        val endPos = offsetToLineCol(text, range.last + 1)
+        binding.editor.text.replace(startPos.first, startPos.second, endPos.first, endPos.second, replacement)
+        refreshFindMatches(jumpToFirst = false)
+    }
+
+    private fun replaceAllMatches() {
+        val query = binding.etFindQuery.text?.toString().orEmpty()
+        if (query.isEmpty() || findMatchesList.isEmpty()) {
+            Toast.makeText(this, "No matches to replace", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val replacement = binding.etReplaceQuery.text?.toString().orEmpty()
+        val content = binding.editor.text
+        val original = content.toString()
+        val regex = try {
+            if (findUseRegex) {
+                if (findCaseSensitive) Regex(query) else Regex(query, RegexOption.IGNORE_CASE)
+            } else {
+                Regex(Regex.escape(query), if (findCaseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE))
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Invalid regex: ${e.message}", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val count = findMatchesList.size
+        val updated = if (findUseRegex) {
+            regex.replace(original, replacement)
+        } else {
+            regex.replace(original) { replacement }
+        }
+
+        replaceEditorDocumentPreservingUndo(updated)
+        refreshFindMatches(jumpToFirst = false)
+        Toast.makeText(this, "Replaced $count occurrence(s)", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun replaceEditorDocumentPreservingUndo(newText: String) {
+        val content = binding.editor.text
+        val lastLine = (content.lineCount - 1).coerceAtLeast(0)
+        val lastCol = content.getColumnCount(lastLine)
+        content.replace(0, 0, lastLine, lastCol, newText)
+    }
+
+    private fun offsetToLineCol(text: String, offset: Int): Pair<Int, Int> {
+        val safeOffset = offset.coerceIn(0, text.length)
+        var line = 0
+        var col = 0
+        for (i in 0 until safeOffset) {
+            val ch = text[i]
+            if (ch == '\n') {
+                line++
+                col = 0
+            } else if (ch != '\r') {
+                col++
+            }
+        }
+        return line to col
     }
 
     private fun loadSettings() {
@@ -294,7 +614,9 @@ class MainActivity : AppCompatActivity() {
         loadAutoIndentSettings()
         loadWordWrapSettings()
         loadFontSettings()
+        loadDiagnosticsSettings()
         updateQuickKeysVisibility()
+        SoraEditorManager.applyHardwareProfile(binding.editor, this)
     }
 
     private fun loadLanguageSettings() {
@@ -353,7 +675,426 @@ class MainActivity : AppCompatActivity() {
             PreferencesManager.KEY_FONT_BOLD,
             PreferencesManager.DEFAULT_FONT_BOLD
         )
+        currentTextSize = prefs.getFloat(
+            PreferencesManager.KEY_FONT_SIZE,
+            PreferencesManager.DEFAULT_FONT_SIZE
+        ).coerceIn(10f, 24f)
+
+        binding.editor.setTextSize(currentTextSize)
         SoraEditorManager.applyFont(binding.editor, this, fontFamily, isBold)
+    }
+
+    private fun loadDiagnosticsSettings() {
+        liveDiagnosticsEnabled = prefs.getBoolean(
+            PreferencesManager.KEY_LIVE_DIAGNOSTICS,
+            PreferencesManager.DEFAULT_LIVE_DIAGNOSTICS
+        )
+        if (liveDiagnosticsEnabled) {
+            runOfflineAnalysis()
+        } else {
+            latestDiagnostics = emptyList()
+            binding.btnDiagnostics.text = "Lint off"
+            binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_text_muted))
+        }
+    }
+
+    private fun runOfflineAnalysis() {
+        if (!PythonExecutor.isInitialized()) return
+        val source = binding.editor.text.toString()
+
+        lifecycleScope.launch {
+            val rawJson = withContext(Dispatchers.IO) {
+                PythonExecutor.analyzeCode(source)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            parseAnalysisResult(rawJson)
+        }
+    }
+
+    private fun parseAnalysisResult(rawJson: String) {
+        try {
+            val root = JSONObject(rawJson)
+            val diagArr = root.optJSONArray("diagnostics")
+            val symArr = root.optJSONArray("symbols")
+
+            val parsedDiags = mutableListOf<DiagnosticItem>()
+            if (diagArr != null) {
+                for (i in 0 until diagArr.length()) {
+                    val obj = diagArr.optJSONObject(i) ?: continue
+                    parsedDiags.add(
+                        DiagnosticItem(
+                            line = obj.optInt("line", 1),
+                            col = obj.optInt("col", 1),
+                            severity = obj.optString("severity", "warning"),
+                            code = obj.optString("code", ""),
+                            message = obj.optString("message", "")
+                        )
+                    )
+                }
+            }
+
+            val parsedSyms = mutableListOf<SymbolItem>()
+            if (symArr != null) {
+                for (i in 0 until symArr.length()) {
+                    val obj = symArr.optJSONObject(i) ?: continue
+                    parsedSyms.add(
+                        SymbolItem(
+                            name = obj.optString("name", ""),
+                            kind = obj.optString("kind", "function"),
+                            line = obj.optInt("line", 1)
+                        )
+                    )
+                }
+            }
+
+            latestDiagnostics = parsedDiags
+            latestSymbols = parsedSyms
+
+            val autoCompleteEnabled = prefs.getBoolean(
+                PreferencesManager.KEY_SUGGEST_KEYWORDS,
+                PreferencesManager.DEFAULT_SUGGEST_KEYWORDS
+            )
+            if (autoCompleteEnabled && parsedSyms.isNotEmpty()) {
+                val extra = parsedSyms.map { it.name.substringAfterLast('.') }.filter { it.isNotBlank() }
+                SoraEditorManager.updateCompleterKeywords(binding.editor, extra)
+            }
+
+            if (!liveDiagnosticsEnabled) {
+                binding.btnDiagnostics.text = "Lint off"
+                binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_text_muted))
+                return
+            }
+
+            val errorCount = parsedDiags.count { it.severity == "error" }
+            val warnCount = parsedDiags.count { it.severity != "error" }
+
+            when {
+                errorCount > 0 -> {
+                    val label = if (warnCount > 0) "$errorCount Err · $warnCount Warn" else "$errorCount Err"
+                    binding.btnDiagnostics.text = label
+                    binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_error))
+                }
+                warnCount > 0 -> {
+                    binding.btnDiagnostics.text = "$warnCount Warn"
+                    binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_warning))
+                }
+                else -> {
+                    binding.btnDiagnostics.text = "0 issues"
+                    binding.btnDiagnostics.setTextColor(ContextCompat.getColor(this, R.color.app_success))
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Failed parsing AST analysis JSON: ${e.message}")
+        }
+    }
+
+    private fun showDiagnosticsDialog() {
+        if (!liveDiagnosticsEnabled) {
+            runOfflineAnalysis()
+        }
+
+        if (latestDiagnostics.isEmpty()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Code Inspector")
+                .setMessage(
+                    "No syntax errors or warnings detected.\n" +
+                        "Indexed symbols in file: ${latestSymbols.size}"
+                )
+                .setPositiveButton("Open Outline") { _, _ -> showStructureOutline() }
+                .setNegativeButton("Close", null)
+                .show()
+            return
+        }
+
+        val labels = latestDiagnostics.map { d ->
+            val tag = if (d.severity == "error") "ERROR" else "WARN"
+            "[$tag ${d.code}] Ln ${d.line}: ${d.message}"
+        }.toTypedArray()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Diagnostics (${latestDiagnostics.size})")
+            .setItems(labels) { _, which ->
+                val target = latestDiagnostics.getOrNull(which) ?: return@setItems
+                SoraEditorManager.jumpToLine(binding.editor, target.line, selectFullLine = true)
+            }
+            .setNeutralButton("Outline") { _, _ -> showStructureOutline() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showStructureOutline() {
+        if (latestSymbols.isEmpty() && binding.editor.text.length > 0 && PythonExecutor.isInitialized()) {
+            lifecycleScope.launch {
+                val raw = withContext(Dispatchers.IO) {
+                    PythonExecutor.analyzeCode(binding.editor.text.toString())
+                }
+                parseAnalysisResult(raw)
+                displayStructureOutlineDialog()
+            }
+        } else {
+            displayStructureOutlineDialog()
+        }
+    }
+
+    private fun displayStructureOutlineDialog() {
+        if (latestSymbols.isEmpty()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Structure Outline")
+                .setMessage("No classes, functions, or constants found in this script.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        val labels = latestSymbols.map { sym ->
+            val icon = when (sym.kind) {
+                "class" -> "[C]"
+                "method" -> "[M]"
+                "constant" -> "[K]"
+                else -> "[f]"
+            }
+            "$icon ${sym.name}   (Ln ${sym.line})"
+        }.toTypedArray()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Structure Outline (${latestSymbols.size})")
+            .setItems(labels) { _, which ->
+                val target = latestSymbols.getOrNull(which) ?: return@setItems
+                SoraEditorManager.jumpToLine(binding.editor, target.line, selectFullLine = false)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun formatCurrentCode() {
+        val original = binding.editor.text.toString()
+        if (original.isBlank()) {
+            Toast.makeText(this, "Editor is empty", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val key = currentHistoryKey()
+        lifecycleScope.launch {
+            val formatted = withContext(Dispatchers.IO) {
+                LocalHistoryManager.saveSnapshot(applicationContext, key, original, "Before format")
+                PythonExecutor.formatCode(original)
+            }
+            if (formatted == original) {
+                Toast.makeText(this@MainActivity, "Code already clean", Toast.LENGTH_SHORT).show()
+            } else {
+                replaceEditorDocumentPreservingUndo(formatted)
+                Toast.makeText(this@MainActivity, "Formatted (PEP 8 spacing)", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun currentHistoryKey(): String {
+        return editingFileName?.takeIf { isEditingFile && it.isNotBlank() } ?: "scratch_editor"
+    }
+
+    private fun showLocalHistory() {
+        val key = currentHistoryKey()
+        val currentCode = binding.editor.text.toString()
+        lifecycleScope.launch {
+            val snapshots = LocalHistoryManager.loadSnapshots(applicationContext, key)
+            if (snapshots.isEmpty()) {
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Local History ($key)")
+                    .setMessage("No snapshots recorded yet. Snapshots are saved automatically when you save, run, format, or leave the editor.")
+                    .setPositiveButton("Save Snapshot Now") { _, _ ->
+                        lifecycleScope.launch {
+                            LocalHistoryManager.saveSnapshot(applicationContext, key, currentCode, "Manual")
+                            Toast.makeText(this@MainActivity, "Snapshot saved", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+                return@launch
+            }
+
+            val labels = snapshots.map { snap ->
+                val (added, removed) = LocalHistoryManager.summarizeLineChanges(snap.content, currentCode)
+                val diffText = if (added == 0 && removed == 0) "matches current" else "+$added / -$removed vs now"
+                "${snap.formattedTime} · ${snap.label}\n${snap.lineCount} lines ($diffText)"
+            }.toTypedArray()
+
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("Local History (${snapshots.size})")
+                .setItems(labels) { _, which ->
+                    val chosen = snapshots.getOrNull(which) ?: return@setItems
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("Restore ${chosen.formattedTime}?")
+                        .setMessage("Label: ${chosen.label}\nLines: ${chosen.lineCount}\nYour current code will also be backed up first.")
+                        .setPositiveButton("Restore") { _, _ ->
+                            lifecycleScope.launch {
+                                LocalHistoryManager.saveSnapshot(applicationContext, key, currentCode, "Before restore")
+                                replaceEditorDocumentPreservingUndo(chosen.content)
+                                Toast.makeText(this@MainActivity, "Snapshot restored", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+                .setNeutralButton("Save Now") { _, _ ->
+                    lifecycleScope.launch {
+                        LocalHistoryManager.saveSnapshot(applicationContext, key, currentCode, "Manual")
+                        Toast.makeText(this@MainActivity, "Snapshot saved", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+    }
+
+    private fun showInteractiveRepl() {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val smallPad = (8 * density).toInt()
+
+        val rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, smallPad, pad, smallPad)
+        }
+
+        val transcriptText = TextView(this).apply {
+            text = "Python 3 Offline REPL (local files importable)\n"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_primary))
+            setTextIsSelectable(true)
+        }
+
+        val scrollView = ScrollView(this).apply {
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.app_background))
+            setPadding(smallPad, smallPad, smallPad, smallPad)
+            addView(transcriptText)
+        }
+        val scrollLp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (230 * density).toInt()
+        )
+        rootLayout.addView(scrollView, scrollLp)
+
+        val promptInput = EditText(this).apply {
+            hint = ">>> Enter Python command (e.g. 2 ** 10)"
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_muted))
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.app_surface_elevated))
+            setPadding(smallPad, smallPad, smallPad, smallPad)
+            minLines = 2
+            maxLines = 5
+        }
+        val inputLp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = smallPad
+        }
+        rootLayout.addView(promptInput, inputLp)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val btnReset = Button(this).apply { text = "Reset" }
+        val btnEval = Button(this).apply { text = "Run >>>" }
+        btnRow.addView(btnReset)
+        btnRow.addView(btnEval)
+        rootLayout.addView(btnRow)
+
+        val pendingBlock = StringBuilder()
+
+        fun appendToTranscript(chunk: String) {
+            transcriptText.append(chunk)
+            scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+        }
+
+        btnReset.setOnClickListener {
+            pendingBlock.setLength(0)
+            promptInput.hint = ">>> Enter Python command"
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    PythonExecutor.replEval("", workspaceDir = null, reset = true)
+                }
+                transcriptText.text = "[REPL namespace reset]\n"
+            }
+        }
+
+        btnEval.setOnClickListener {
+            val line = promptInput.text?.toString().orEmpty()
+            if (line.isBlank() && pendingBlock.isEmpty()) return@setOnClickListener
+
+            val prefix = if (pendingBlock.isEmpty()) ">>> " else "... "
+            appendToTranscript("$prefix$line\n")
+            if (pendingBlock.isNotEmpty()) pendingBlock.append('\n')
+            pendingBlock.append(line)
+            val statement = pendingBlock.toString()
+            promptInput.setText("")
+
+            btnEval.isEnabled = false
+            lifecycleScope.launch {
+                val raw = withContext(Dispatchers.IO) {
+                    val ws = if (fileUtils.isFolderSelected()) {
+                        fileUtils.syncWorkspaceToCache(
+                            editingFileName,
+                            binding.editor.text.toString()
+                        ).absolutePath
+                    } else {
+                        fileUtils.getWorkspaceCacheDir().absolutePath
+                    }
+                    PythonExecutor.replEval(statement, workspaceDir = ws, reset = false)
+                }
+                btnEval.isEnabled = true
+
+                try {
+                    val json = JSONObject(raw)
+                    val incomplete = json.optBoolean("incomplete", false)
+                    val output = json.optString("output", "")
+                    val error = json.optString("error", "")
+
+                    if (incomplete) {
+                        promptInput.hint = "... Continue block (blank line to run)"
+                    } else {
+                        pendingBlock.setLength(0)
+                        promptInput.hint = ">>> Enter Python command"
+                        if (output.isNotEmpty()) appendToTranscript(output)
+                        if (error.isNotEmpty()) appendToTranscript(error)
+                    }
+                } catch (e: Exception) {
+                    pendingBlock.setLength(0)
+                    appendToTranscript("REPL parse error: ${e.message}\n")
+                }
+            }
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Python Interactive REPL")
+            .setView(rootLayout)
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showDeviceProfileDialog() {
+        val budget = AppOptimizer.detectBudget(this, forceRefresh = true)
+        val thermalText = if (budget.isPowerConstrained) "Constrained (Battery Saver / Warm)" else "Normal"
+        val details = buildString {
+            appendLine("Active Tier: ${budget.tier.name}")
+            appendLine("Device RAM: ${budget.totalRamMb} MB")
+            appendLine("CPU Cores: ${budget.cpuCores}")
+            appendLine("Power / Thermal: $thermalText")
+            appendLine("AST Lint Debounce: ${budget.lintDebounceMs} ms")
+            appendLine("Output Buffer Cap: ${budget.maxOutputChars / 1000}K chars")
+            appendLine("Terminal Queue Cap: ${budget.maxQueuedTerminalBytes / (1024 * 1024)} MB")
+            appendLine("History Snapshots Limit: ${budget.maxHistorySnapshots} per file")
+            append("GPU Hardware Layer: ${if (budget.enableHardwareLayer) "Enabled" else "Power-Safe Software"}")
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Android Resource Profile")
+            .setMessage(details)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun updateSaveButtonState() {
@@ -376,8 +1117,14 @@ class MainActivity : AppCompatActivity() {
             when (menuItem.itemId) {
                 R.id.menu_save -> saveCode()
                 R.id.menu_new -> createNewFile()
+                R.id.menu_find -> openFindReplaceBar()
+                R.id.menu_outline -> showStructureOutline()
+                R.id.menu_format -> formatCurrentCode()
+                R.id.menu_repl -> showInteractiveRepl()
+                R.id.menu_history -> showLocalHistory()
                 R.id.menu_files -> openFileManager()
                 R.id.menu_examples -> openExamples()
+                R.id.menu_device_profile -> showDeviceProfileDialog()
                 R.id.menu_settings -> openSettings()
                 R.id.menu_share -> shareCode()
                 R.id.menu_clear -> clearEditor()
@@ -419,6 +1166,7 @@ class MainActivity : AppCompatActivity() {
                             updateSaveButtonState()
                             updateToolbarFileName()
                             updateCharCount()
+                            updateCursorPosition()
                             loadLanguageSettings()
                             updateUndoRedoButtons()
                             Toast.makeText(this@MainActivity, "File created", Toast.LENGTH_SHORT).show()
@@ -482,7 +1230,12 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val isSaved = withContext(Dispatchers.IO) {
-                    fileUtils.saveFile(fileName, code)
+                    val saved = fileUtils.saveFile(fileName, code)
+                    if (saved) {
+                        LocalHistoryManager.saveSnapshot(applicationContext, fileName, code, "Saved")
+                        fileUtils.syncWorkspaceToCache(fileName, code)
+                    }
+                    saved
                 }
 
                 if (isSaved) {
@@ -522,11 +1275,19 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Clear Editor?")
             .setMessage("Are you sure you want to clear all code?")
             .setPositiveButton("Yes") { _, _ ->
+                val current = binding.editor.text.toString()
+                if (current.isNotBlank()) {
+                    val key = currentHistoryKey()
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        LocalHistoryManager.saveSnapshot(applicationContext, key, current, "Before clear")
+                    }
+                }
                 binding.editor.setText("")
                 lastSavedContent = ""
                 hasUnsavedChanges = false
                 updateSaveButtonState()
                 updateCharCount()
+                updateCursorPosition()
                 updateUndoRedoButtons()
                 Toast.makeText(this, "Editor cleared", Toast.LENGTH_SHORT).show()
             }
@@ -590,8 +1351,10 @@ class MainActivity : AppCompatActivity() {
                     updateSaveButtonState()
                     updateToolbarFileName()
                     updateCharCount()
+                    updateCursorPosition()
                     loadLanguageSettings()
                     updateUndoRedoButtons()
+                    runOfflineAnalysis()
                 }
             }
 
@@ -605,8 +1368,10 @@ class MainActivity : AppCompatActivity() {
         updateSaveButtonState()
         updateToolbarFileName()
         updateCharCount()
+        updateCursorPosition()
         loadLanguageSettings()
         updateUndoRedoButtons()
+        runOfflineAnalysis()
         lastSavedContent = binding.editor.text.toString()
     }
 
@@ -631,8 +1396,10 @@ class MainActivity : AppCompatActivity() {
                     updateSaveButtonState()
                     updateToolbarFileName()
                     updateCharCount()
+                    updateCursorPosition()
                     loadLanguageSettings()
                     updateUndoRedoButtons()
+                    runOfflineAnalysis()
                     Toast.makeText(this@MainActivity, "File opened: $fileName", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this@MainActivity, "Failed to read file", Toast.LENGTH_SHORT).show()
@@ -676,7 +1443,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCharCount() {
         val count = binding.editor.text.length
-        binding.textCharCount.text = "$count characters"
+        binding.textCharCount.text = "$count chars"
+    }
+
+    private fun updateCursorPosition() {
+        val cursor = binding.editor.cursor
+        binding.textCursorPos.text = "Ln ${cursor.leftLine + 1}, Col ${cursor.leftColumn + 1}"
     }
 
     private fun updateToolbarFileName() {

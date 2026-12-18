@@ -18,6 +18,8 @@ object PreferencesManager {
     const val KEY_FONT_BOLD = "font_bold"
     const val KEY_SHOW_EXECUTION_TIME = "show_execution_time"
     const val KEY_SHOW_QUICK_KEYS = "show_quick_keys"
+    const val KEY_FONT_SIZE = "editor_font_size"
+    const val KEY_LIVE_DIAGNOSTICS = "live_diagnostics"
 
     const val FONT_MONOSPACE = "monospace"
     const val FONT_JETBRAINS_MONO = "jetbrains_mono"
@@ -32,6 +34,8 @@ object PreferencesManager {
     const val DEFAULT_FONT_BOLD = false
     const val DEFAULT_SHOW_EXECUTION_TIME = true
     const val DEFAULT_SHOW_QUICK_KEYS = true
+    const val DEFAULT_FONT_SIZE = 13f
+    const val DEFAULT_LIVE_DIAGNOSTICS = true
 
     fun getFontDisplayName(fontFamily: String): String {
         return when (fontFamily) {

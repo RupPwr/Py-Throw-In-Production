@@ -290,6 +290,70 @@ class FileUtils(private val context: Context) {
         }
     }
 
+    fun getWorkspaceCacheDir(): File {
+        val dir = File(context.cacheDir, "workspace_py")
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        return dir
+    }
+
+    /**
+     * Mirrors user .py files from SAF storage into cacheDir/workspace_py so Chaquopy's
+     * Python runtime can resolve `import local_module` cleanly on Android 10+.
+     */
+    suspend fun syncWorkspaceToCache(
+        activeFileName: String? = null,
+        activeLiveCode: String? = null
+    ): File = withContext(Dispatchers.IO) {
+        val wsDir = getWorkspaceCacheDir()
+        val keptNames = HashSet<String>()
+
+        try {
+            val files = getAllPythonFiles().take(60)
+            for (doc in files) {
+                val rawName = doc.name ?: continue
+                if (!rawName.endsWith(".py", ignoreCase = true)) continue
+                val safeName = sanitizeLocalFileName(rawName) ?: continue
+                if (doc.length() > MAX_FILE_SIZE_FOR_EDITOR) continue
+
+                keptNames.add(safeName)
+                val targetFile = File(wsDir, safeName)
+                val docMtime = doc.lastModified()
+                if (!targetFile.exists() || targetFile.lastModified() < docMtime) {
+                    val content = readFileFromUriWithLimit(doc.uri, MAX_FILE_SIZE_FOR_EDITOR)
+                    targetFile.writeText(content)
+                    if (docMtime > 0L) {
+                        targetFile.setLastModified(docMtime)
+                    }
+                }
+            }
+
+            if (!activeFileName.isNullOrBlank() && activeLiveCode != null) {
+                val safeActive = sanitizeLocalFileName(activeFileName)
+                if (safeActive != null && safeActive.endsWith(".py", ignoreCase = true)) {
+                    keptNames.add(safeActive)
+                    File(wsDir, safeActive).writeText(activeLiveCode)
+                }
+            }
+
+            wsDir.listFiles()?.forEach { child ->
+                if (child.isFile && child.name !in keptNames) {
+                    child.delete()
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error syncing workspace to cache: ${e.message}", e)
+        }
+        wsDir
+    }
+
+    private fun sanitizeLocalFileName(rawName: String): String? {
+        val base = rawName.trim().substringAfterLast('/').substringAfterLast('\\')
+        if (base.isEmpty() || base == "." || base == ".." || base.contains("..")) return null
+        return base.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    }
+
     private fun isSupportedExtension(fileName: String?): Boolean {
         return fileName?.endsWith(".py", ignoreCase = true) == true ||
                 fileName?.endsWith(".txt", ignoreCase = true) == true

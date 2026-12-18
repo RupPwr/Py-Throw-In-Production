@@ -105,6 +105,17 @@ class SettingsActivity : AppCompatActivity() {
             PreferencesManager.KEY_SHOW_QUICK_KEYS,
             PreferencesManager.DEFAULT_SHOW_QUICK_KEYS
         )
+
+        binding.switchLiveDiagnostics.isChecked = prefs.getBoolean(
+            PreferencesManager.KEY_LIVE_DIAGNOSTICS,
+            PreferencesManager.DEFAULT_LIVE_DIAGNOSTICS
+        )
+
+        val currentFontSize = prefs.getFloat(
+            PreferencesManager.KEY_FONT_SIZE,
+            PreferencesManager.DEFAULT_FONT_SIZE
+        ).toInt()
+        binding.textCurrentFontSize.text = "$currentFontSize sp"
     }
 
     private fun setupListeners() {
@@ -144,6 +155,14 @@ class SettingsActivity : AppCompatActivity() {
             saveBooleanSetting(PreferencesManager.KEY_SHOW_QUICK_KEYS, isChecked)
         }
 
+        binding.switchLiveDiagnostics.setOnCheckedChangeListener { _, isChecked ->
+            saveBooleanSetting(PreferencesManager.KEY_LIVE_DIAGNOSTICS, isChecked)
+        }
+
+        binding.cardFontSize.setOnClickListener {
+            showFontSizeDialog()
+        }
+
         binding.btnResetSettings.setOnClickListener {
             showResetDialog()
         }
@@ -176,6 +195,27 @@ class SettingsActivity : AppCompatActivity() {
                 val selectedKey = fontKeys[which]
                 prefs.edit().putString(PreferencesManager.KEY_FONT_FAMILY, selectedKey).apply()
                 binding.textCurrentFont.text = fontDisplayNames[which]
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showFontSizeDialog() {
+        val sizes = arrayOf(11, 12, 13, 14, 15, 16, 18, 20, 22)
+        val labels = sizes.map { "$it sp" }.toTypedArray()
+        val current = prefs.getFloat(
+            PreferencesManager.KEY_FONT_SIZE,
+            PreferencesManager.DEFAULT_FONT_SIZE
+        ).toInt()
+        val selectedIndex = sizes.indexOf(current).takeIf { it >= 0 } ?: 2
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Editor Font Size")
+            .setSingleChoiceItems(labels, selectedIndex) { dialog, which ->
+                val chosen = sizes[which]
+                prefs.edit().putFloat(PreferencesManager.KEY_FONT_SIZE, chosen.toFloat()).apply()
+                binding.textCurrentFontSize.text = "$chosen sp"
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
@@ -219,6 +259,10 @@ class SettingsActivity : AppCompatActivity() {
                     PreferencesManager.KEY_SHOW_QUICK_KEYS,
                     PreferencesManager.DEFAULT_SHOW_QUICK_KEYS
                 )
+                saveBooleanSetting(
+                    PreferencesManager.KEY_LIVE_DIAGNOSTICS,
+                    PreferencesManager.DEFAULT_LIVE_DIAGNOSTICS
+                )
                 prefs.edit()
                     .putString(
                         PreferencesManager.KEY_FONT_FAMILY,
@@ -227,6 +271,10 @@ class SettingsActivity : AppCompatActivity() {
                     .putBoolean(
                         PreferencesManager.KEY_FONT_BOLD,
                         PreferencesManager.DEFAULT_FONT_BOLD
+                    )
+                    .putFloat(
+                        PreferencesManager.KEY_FONT_SIZE,
+                        PreferencesManager.DEFAULT_FONT_SIZE
                     )
                     .apply()
                 loadSettings()

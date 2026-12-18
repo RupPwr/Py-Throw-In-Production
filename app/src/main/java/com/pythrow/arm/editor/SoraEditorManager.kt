@@ -3,6 +3,9 @@ package com.pythrow.arm.editor
 import android.content.Context
 import android.graphics.Typeface
 import android.util.Log
+import android.view.View
+import com.pythrow.arm.core.AppOptimizer
+import com.pythrow.arm.core.DeviceTier
 import com.pythrow.arm.utils.PreferencesManager
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme
@@ -169,6 +172,100 @@ object SoraEditorManager {
                 setCompletionWndPositionMode(EditorAutoCompletion.WINDOW_POS_MODE_AUTO)
                 setEnabledAnimation(true)
             }
+
+            applyHardwareProfile(this, context)
+        }
+    }
+
+    /**
+     * Adjusts SoraEditor animation and layer behavior to keep low-RAM and power-constrained
+     * Android devices smooth while unlocking full GPU acceleration on higher-tier hardware.
+     */
+    fun applyHardwareProfile(editor: CodeEditor, context: Context) {
+        val budget = AppOptimizer.detectBudget(context)
+        val autoCompletion = editor.getComponent(EditorAutoCompletion::class.java)
+        autoCompletion.setEnabledAnimation(budget.tier != DeviceTier.LOW_END)
+
+        val desiredLayer = if (budget.enableHardwareLayer) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+        if (editor.layerType != desiredLayer) {
+            editor.setLayerType(desiredLayer, null)
+        }
+    }
+
+    fun toggleComment(editor: CodeEditor): Boolean {
+        return try {
+            val content = editor.text
+            val cursor = editor.cursor
+            val startLine = cursor.leftLine.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+            val endLine = cursor.rightLine.coerceIn(startLine, (content.lineCount - 1).coerceAtLeast(0))
+
+            val lines = (startLine..endLine).map { content.getLineString(it) }
+            val nonEmpty = lines.filter { it.isNotBlank() }
+            val shouldUncomment = nonEmpty.isNotEmpty() && nonEmpty.all { it.trimStart().startsWith("#") }
+
+            content.beginBatchEdit()
+            try {
+                for (lineIdx in startLine..endLine) {
+                    val lineStr = content.getLineString(lineIdx)
+                    if (lineStr.isBlank() && !shouldUncomment) continue
+                    if (shouldUncomment) {
+                        val trimmedIdx = lineStr.indexOf('#')
+                        if (trimmedIdx >= 0) {
+                            val deleteLen = if (trimmedIdx + 1 < lineStr.length && lineStr[trimmedIdx + 1] == ' ') 2 else 1
+                            content.delete(lineIdx, trimmedIdx, lineIdx, trimmedIdx + deleteLen)
+                        }
+                    } else {
+                        val indentCount = lineStr.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) 0 else it }
+                        content.insert(lineIdx, indentCount, "# ")
+                    }
+                }
+            } finally {
+                content.endBatchEdit()
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Error toggling comment: ${e.message}")
+            false
+        }
+    }
+
+    fun jumpToLine(editor: CodeEditor, lineOneBased: Int, selectFullLine: Boolean = false) {
+        val content = editor.text
+        if (content.lineCount <= 0) return
+        val targetLine = (lineOneBased - 1).coerceIn(0, content.lineCount - 1)
+        val lineLength = content.getColumnCount(targetLine)
+        if (selectFullLine && lineLength > 0) {
+            editor.setSelectionRegion(targetLine, 0, targetLine, lineLength)
+        } else {
+            editor.setSelection(targetLine, 0)
+        }
+        editor.requestFocus()
+    }
+
+    fun findMatches(
+        text: String,
+        query: String,
+        caseSensitive: Boolean,
+        useRegex: Boolean
+    ): List<IntRange> {
+        if (query.isEmpty() || text.isEmpty()) return emptyList()
+        return try {
+            val regex = if (useRegex) {
+                if (caseSensitive) Regex(query) else Regex(query, RegexOption.IGNORE_CASE)
+            } else {
+                Regex(Regex.escape(query), if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE))
+            }
+            regex.findAll(text).take(1000).map { it.range }.toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun updateCompleterKeywords(editor: CodeEditor, extraSymbols: List<String>) {
+        val lang = editor.editorLanguage
+        if (lang is TextMateLanguage) {
+            val merged = (PYTHON_KEYWORDS.toList() + extraSymbols).distinct().toTypedArray()
+            lang.setCompleterKeywords(merged)
         }
     }
 

@@ -16,6 +16,33 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_find"
+        android:title="Find &amp; Replace"
+        android:icon="@drawable/ic_search"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_outline"
+        android:title="Structure Outline"
+        android:icon="@drawable/ic_code_file"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_format"
+        android:title="Format Code (PEP 8)"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_repl"
+        android:title="Python REPL Console"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_history"
+        android:title="Local History"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_clear"
         android:title="Clear Code"
         android:icon="@drawable/ic_trash_bin"
@@ -40,8 +67,13 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_device_profile"
+        android:title="Device Performance Tier"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_settings"
-        android:title="Setting"
+        android:title="Settings"
         app:showAsAction="never" />
 
 </menu>
