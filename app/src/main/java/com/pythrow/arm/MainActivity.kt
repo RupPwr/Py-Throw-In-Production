@@ -1331,7 +1331,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun launchPythonExecution(scriptArgs: String?) {
+    private fun launchPythonExecution(scriptArgs: String?, profileRun: Boolean = false) {
         val code = binding.editor.text.toString().trim()
         if (code.isEmpty()) {
             Toast.makeText(this, "Enter Python code first!", Toast.LENGTH_SHORT).show()
@@ -1367,6 +1367,7 @@ class MainActivity : AppCompatActivity() {
                     putExtra("code", code)
                     putExtra("file_name", currentName)
                     putExtra("workspace_dir", wsDir)
+                    putExtra("profile_run", profileRun)
                     if (!scriptArgs.isNullOrBlank()) {
                         putExtra("script_args", scriptArgs)
                     }
@@ -1480,6 +1481,178 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showRenameSymbolDialog() {
+        val source = binding.editor.text.toString()
+        if (source.isBlank()) {
+            Toast.makeText(this, "Editor is empty", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val detectedWord = SoraEditorManager.getWordAtCursor(binding.editor).orEmpty()
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val etOld = EditText(this).apply {
+            hint = "Symbol to rename (e.g. my_var)"
+            setText(detectedWord)
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_muted))
+        }
+        val etNew = EditText(this).apply {
+            hint = "New identifier name"
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.app_text_muted))
+        }
+        container.addView(etOld)
+        container.addView(etNew)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Rename Python Symbol")
+            .setMessage("Safely renames matching Python identifiers (ignores strings & comments):")
+            .setView(container)
+            .setPositiveButton("Rename") { _, _ ->
+                val oldName = etOld.text?.toString()?.trim().orEmpty()
+                val newName = etNew.text?.toString()?.trim().orEmpty()
+                val key = currentHistoryKey()
+                lifecycleScope.launch {
+                    val raw = withContext(Dispatchers.IO) {
+                        LocalHistoryManager.saveSnapshot(applicationContext, key, source, "Before rename")
+                        PythonExecutor.renameSymbol(source, oldName, newName)
+                    }
+                    try {
+                        val obj = JSONObject(raw)
+                        if (!obj.optBoolean("ok", false)) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                obj.optString("error", "Rename failed"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@launch
+                        }
+                        val count = obj.optInt("count", 0)
+                        val updated = obj.optString("code", source)
+                        if (count == 0 || updated == source) {
+                            Toast.makeText(this@MainActivity, "No occurrences changed", Toast.LENGTH_SHORT).show()
+                        } else {
+                            replaceEditorDocumentPreservingUndo(updated)
+                            updateUndoRedoButtons()
+                            Toast.makeText(this@MainActivity, "Renamed $count occurrence(s)", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "Rename error: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showPackagesExplorer() {
+        lifecycleScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                val wsDir = if (fileUtils.isFolderSelected()) {
+                    fileUtils.syncWorkspaceToCache().absolutePath
+                } else {
+                    fileUtils.getWorkspaceCacheDir().absolutePath
+                }
+                PythonExecutor.getInstalledModules(wsDir)
+            }
+            val items = mutableListOf<Pair<String, String>>()
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name", "")
+                    val cat = obj.optString("category", "stdlib")
+                    if (name.isNotEmpty()) items.add(name to cat)
+                }
+            } catch (_: Exception) {}
+
+            if (items.isEmpty()) {
+                Toast.makeText(this@MainActivity, "No offline modules indexed", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+
+            fun openFilteredList(filterText: String) {
+                val q = filterText.trim().lowercase()
+                val shown = if (q.isEmpty()) items else items.filter { it.first.lowercase().contains(q) }
+                if (shown.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "No module matches '$filterText'", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val labels = shown.map { (modName, cat) ->
+                    val badge = when (cat) {
+                        "workspace" -> "[local]"
+                        "installed" -> "[pkg]"
+                        else -> "[stdlib]"
+                    }
+                    "$badge $modName"
+                }.toTypedArray()
+
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Modules (${shown.size}) · Tap to import")
+                    .setItems(labels) { _, which ->
+                        val chosenMod = shown[which].first
+                        val importStmt = "import $chosenMod\n"
+                        binding.editor.text.insert(0, 0, importStmt)
+                        updateUndoRedoButtons()
+                        Toast.makeText(this@MainActivity, "Added: import $chosenMod", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Filter") { _, _ ->
+                        val filterEt = EditText(this@MainActivity).apply {
+                            hint = "Module name (e.g. json, math)"
+                            setText(filterText)
+                            setSingleLine(true)
+                        }
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle("Filter Modules")
+                            .setView(filterEt)
+                            .setPositiveButton("Show") { _, _ -> openFilteredList(filterEt.text?.toString().orEmpty()) }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+
+            openFilteredList("")
+        }
+    }
+
+    private fun showCodeMetricsDialog() {
+        val source = binding.editor.text.toString()
+        lifecycleScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                PythonExecutor.getCodeMetrics(source)
+            }
+            try {
+                val obj = JSONObject(raw)
+                val summary = buildString {
+                    appendLine("Total Lines: ${obj.optInt("total_lines", 0)}")
+                    appendLine("Code Lines: ${obj.optInt("code_lines", 0)}")
+                    appendLine("Comment Lines: ${obj.optInt("comment_lines", 0)}")
+                    appendLine("Blank Lines: ${obj.optInt("blank_lines", 0)}")
+                    appendLine("Functions: ${obj.optInt("functions", 0)}")
+                    appendLine("Classes: ${obj.optInt("classes", 0)}")
+                    appendLine("Imports: ${obj.optInt("imports", 0)}")
+                    append("Characters: ${obj.optInt("characters", 0)}")
+                }
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Code Metrics")
+                    .setMessage(summary)
+                    .setPositiveButton("OK", null)
+                    .show()
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Metrics error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun showMenuFast() {
         val popup = androidx.appcompat.widget.PopupMenu(this, binding.btnMenu)
         popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
@@ -1492,7 +1665,11 @@ class MainActivity : AppCompatActivity() {
                 R.id.menu_outline -> showStructureOutline()
                 R.id.menu_format -> formatCurrentCode()
                 R.id.menu_snippets -> showSnippetsDialog()
+                R.id.menu_rename_symbol -> showRenameSymbolDialog()
                 R.id.menu_run_args -> showRunWithArgsDialog()
+                R.id.menu_profile_run -> launchPythonExecution(scriptArgs = null, profileRun = true)
+                R.id.menu_packages -> showPackagesExplorer()
+                R.id.menu_code_metrics -> showCodeMetricsDialog()
                 R.id.menu_repl -> showInteractiveRepl()
                 R.id.menu_history -> showLocalHistory()
                 R.id.menu_files -> openFileManager()

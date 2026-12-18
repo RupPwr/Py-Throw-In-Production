@@ -40,10 +40,32 @@ class FileManagerActivity : AppCompatActivity() {
 
     private val searchDebounceKey = "file_manager_search"
 
+    private var pendingFolderAction: (() -> Unit)? = null
+
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         uri?.let(::importFileFromDevice)
+    }
+
+    private val folderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        val action = pendingFolderAction
+        pendingFolderAction = null
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            fileUtils.savePythonFolderUri(uri)
+            showMessage("Workspace folder selected")
+            loadFiles()
+            action?.invoke()
+        } catch (e: Exception) {
+            showMessage("Folder error: ${e.message}")
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,9 +106,31 @@ class FileManagerActivity : AppCompatActivity() {
         }
     }
 
+    private fun ensureWorkspaceFolderSelected(onReady: () -> Unit): Boolean {
+        if (fileUtils.isFolderSelected()) return true
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Select Workspace Folder")
+            .setMessage("Choose a folder on your device where Py Throw can store and run your Python files.")
+            .setPositiveButton("Select Folder") { _, _ ->
+                pendingFolderAction = onReady
+                folderPickerLauncher.launch(Uri.EMPTY)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+        return false
+    }
+
     private fun setupListeners() {
-        binding.actionNewFile.setOnClickListener { showNewFileDialog() }
-        binding.actionImportFile.setOnClickListener { filePickerLauncher.launch("*/*") }
+        binding.actionNewFile.setOnClickListener {
+            if (ensureWorkspaceFolderSelected { showNewFileDialog() }) {
+                showNewFileDialog()
+            }
+        }
+        binding.actionImportFile.setOnClickListener {
+            if (ensureWorkspaceFolderSelected { filePickerLauncher.launch("*/*") }) {
+                filePickerLauncher.launch("*/*")
+            }
+        }
 
         binding.actionRefresh.setOnClickListener {
             loadFiles()

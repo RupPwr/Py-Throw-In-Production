@@ -65,6 +65,7 @@ class OutputActivity : AppCompatActivity() {
     private var fileName: String = "Unknown"
     private var workspaceDir: String? = null
     private var scriptArgs: String? = null
+    private var profileRun: Boolean = false
     private var runtimeMaxQueuedBytes: Int = MAX_QUEUED_BYTES
     private var runtimeMaxAccumulatedChars: Int = MAX_ACCUMULATED_BUFFER_SIZE
     private var currentSessionId: String = ""
@@ -359,7 +360,9 @@ class OutputActivity : AppCompatActivity() {
         workspaceDir = intent.getStringExtra("workspace_dir")?.takeIf { it.isNotBlank() }
             ?: File(cacheDir, "workspace_py").takeIf { it.exists() }?.absolutePath
         scriptArgs = intent.getStringExtra("script_args")?.takeIf { it.isNotBlank() }
-        binding.tvFileName.text = if (scriptArgs != null) "$fileName ($scriptArgs)" else fileName
+        profileRun = intent.getBooleanExtra("profile_run", false)
+        val headerBase = if (profileRun) "$fileName [Profiler]" else fileName
+        binding.tvFileName.text = if (scriptArgs != null) "$headerBase ($scriptArgs)" else headerBase
         binding.tvRuntimeVersion.text = PythonExecutor.getRuntimeVersion()
 
         val showExecutionTime = PreferencesManager.editorPreferences(applicationContext).getBoolean(
@@ -558,7 +561,8 @@ class OutputActivity : AppCompatActivity() {
                         workspaceDir = workspaceDir,
                         entryFileName = fileName,
                         maxOutputChars = runtimeMaxAccumulatedChars,
-                        scriptArgs = scriptArgs
+                        scriptArgs = scriptArgs,
+                        profile = profileRun
                     )
                 }
 

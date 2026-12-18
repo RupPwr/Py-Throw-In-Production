@@ -13,6 +13,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pythrow.arm.databinding.ActivitySettingsBinding
 import com.pythrow.arm.utils.PreferencesManager
+import com.pythrow.arm.utils.PythonExecutor
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -284,19 +285,31 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showAboutDialog() {
+        val versionName = try {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.13.1"
+        } catch (_: Exception) {
+            "3.13.1"
+        }
+        val runtimeVer = if (PythonExecutor.isInitialized()) {
+            PythonExecutor.getRuntimeVersion()
+        } else {
+            "Python 3.14 (Offline)"
+        }
+
         MaterialAlertDialogBuilder(this)
             .setTitle("About Py Throw")
             .setMessage(
-                "Py Throw - Python Interpreter\n\n" +
-                    "Version: 3.13.1\n" +
+                "Py Throw - Python IDE\n\n" +
+                    "App Version: $versionName\n" +
+                    "Runtime: $runtimeVer\n" +
                     "Developer: Rup's Laboratory\n\n" +
-                    "A simple yet powerful Python interpreter for Android that allows you to write, execute, and learn Python programming directly on your device.\n\n" +
-                    "Features:\n" +
-                    "> Offline Python execution\n" +
-                    "> Syntax highlighting\n" +
-                    "> Auto-complete suggestions\n" +
-                    "> Ad-free experience\n" +
-                    "> No data collection\n\n" +
+                    "An offline Python IDE for Android that lets you write, inspect, profile, and run Python directly on your device.\n\n" +
+                    "Highlights:\n" +
+                    "> 100% offline Python execution & REPL\n" +
+                    "> AST diagnostics, dot-completion & symbol rename\n" +
+                    "> Runtime variable explorer & cProfile/memory profiler\n" +
+                    "> Ad-free, no tracking, no data collection\n\n" +
                     "Learn Python anywhere, anytime!"
             )
             .setPositiveButton("OK") { dialog, _ ->

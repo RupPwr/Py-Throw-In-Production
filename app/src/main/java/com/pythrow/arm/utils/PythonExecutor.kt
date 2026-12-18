@@ -80,7 +80,8 @@ object PythonExecutor {
         workspaceDir: String? = null,
         entryFileName: String? = null,
         maxOutputChars: Int = 500000,
-        scriptArgs: String? = null
+        scriptArgs: String? = null,
+        profile: Boolean = false
     ): Map<String, Any?> {
         val py = synchronized(stateLock) { python } ?: return notInitializedResult(callback)
 
@@ -137,7 +138,8 @@ object PythonExecutor {
                     assignedSessionId,
                     workspaceDir,
                     entryFileName,
-                    scriptArgs
+                    scriptArgs,
+                    profile
                 )
             }
 
@@ -384,6 +386,34 @@ object PythonExecutor {
             py.getModule("interpreter").callAttr("get_runtime_version").toString()
         } catch (e: Exception) {
             "Python 3.14"
+        }
+    }
+
+    fun renameSymbol(source: String, oldName: String, newName: String): String {
+        val py = synchronized(stateLock) { python }
+            ?: return """{"ok":false,"count":0,"code":"","error":"Python not initialized"}"""
+        return try {
+            py.getModule("interpreter").callAttr("rename_symbol", source, oldName, newName).toString()
+        } catch (e: Exception) {
+            """{"ok":false,"count":0,"code":"","error":"${(e.message ?: "Rename failed").replace("\"", "'")}"}"""
+        }
+    }
+
+    fun getInstalledModules(workspaceDir: String? = null): String {
+        val py = synchronized(stateLock) { python } ?: return "[]"
+        return try {
+            py.getModule("interpreter").callAttr("get_installed_modules", workspaceDir).toString()
+        } catch (e: Exception) {
+            "[]"
+        }
+    }
+
+    fun getCodeMetrics(source: String): String {
+        val py = synchronized(stateLock) { python } ?: return "{}"
+        return try {
+            py.getModule("interpreter").callAttr("get_code_metrics", source).toString()
+        } catch (e: Exception) {
+            "{}"
         }
     }
 

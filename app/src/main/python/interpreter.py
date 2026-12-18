@@ -1,17 +1,23 @@
 import ast
 import builtins
 import codeop
+import cProfile
 import ctypes
 import importlib
 import json
+import keyword
 import os
+import pkgutil
+import pstats
 import queue
 import shlex
 import shutil
 import sys
 import threading
 import time
+import tokenize
 import traceback
+import tracemalloc
 import types
 from io import StringIO
 
@@ -357,6 +363,7 @@ def execute_statement(
     workspace_dir=None,
     entry_filename=None,
     script_args=None,
+    profile=False,
 ):
     global _last_variables_json
     if not code or code.isspace():
@@ -409,6 +416,7 @@ def execute_statement(
         return [err, "error"]
 
     execution_result = [None, None]
+    do_profile = bool(profile)
 
     def _run():
         global _last_variables_json
@@ -421,6 +429,10 @@ def execute_statement(
         old_argv = list(sys.argv)
         sys.argv = [entry_path] + parsed_args
 
+        prof = None
+        started_tm = False
+        prof_start_ns = 0
+
         if abs_ws:
             _evict_workspace_modules(abs_ws)
             if abs_ws not in sys.path:
@@ -431,7 +443,40 @@ def execute_statement(
             if session.is_cancelled:
                 raise KeyboardInterrupt("Execution cancelled before start")
 
+            if do_profile:
+                try:
+                    if not tracemalloc.is_tracing():
+                        tracemalloc.start()
+                        started_tm = True
+                    prof = cProfile.Profile()
+                    prof_start_ns = time.perf_counter_ns()
+                    prof.enable()
+                except Exception:
+                    prof = None
+
             exec(session.bytecode, session.namespace)
+
+            if do_profile and prof is not None:
+                try:
+                    prof.disable()
+                    elapsed_ms = (time.perf_counter_ns() - prof_start_ns) / 1_000_000.0
+                    cur_mem, peak_mem = (0, 0)
+                    if tracemalloc.is_tracing():
+                        cur_mem, peak_mem = tracemalloc.get_traced_memory()
+                    stats_stream = StringIO()
+                    stats = pstats.Stats(prof, stream=stats_stream)
+                    stats.sort_stats("cumtime")
+                    stats.print_stats(6)
+                    peak_kb = peak_mem / 1024.0
+                    cur_kb = cur_mem / 1024.0
+                    report = (
+                        f"\n--- [Profiler] Time: {elapsed_ms:.2f} ms | "
+                        f"Peak Mem: {peak_kb:.1f} KB | Current Mem: {cur_kb:.1f} KB ---\n"
+                        + stats_stream.getvalue()
+                    )
+                    session.writer.write(report)
+                except Exception:
+                    pass
 
             session.status = "COMPLETED"
             execution_result[0] = session.output_buffer.getvalue()
@@ -465,6 +510,16 @@ def execute_statement(
             execution_result[1] = "error"
             session.is_complete = True
         finally:
+            if prof is not None:
+                try:
+                    prof.disable()
+                except Exception:
+                    pass
+            if started_tm and tracemalloc.is_tracing():
+                try:
+                    tracemalloc.stop()
+                except Exception:
+                    pass
             try:
                 snap_json = _capture_namespace_variables(session.namespace)
                 with _last_variables_lock:
@@ -1052,4 +1107,135 @@ def get_dot_completions(before_cursor, source="", workspace_dir=None):
 
     results.sort(key=lambda item: (0 if not prefix or item["label"].startswith(prefix) else 1, item["label"].lower()))
     return json.dumps(results[:40])
+
+
+def rename_symbol(source, old_name, new_name):
+    old_id = (old_name or "").strip()
+    new_id = (new_name or "").strip()
+    if not old_id or not old_id.isidentifier():
+        return json.dumps({"ok": False, "count": 0, "code": source or "", "error": "Select a valid identifier to rename"})
+    if not new_id or not new_id.isidentifier():
+        return json.dumps({"ok": False, "count": 0, "code": source or "", "error": "New name must be a valid Python identifier"})
+    if keyword.iskeyword(new_id):
+        return json.dumps({"ok": False, "count": 0, "code": source or "", "error": f"'{new_id}' is a Python keyword"})
+    if old_id == new_id:
+        return json.dumps({"ok": True, "count": 0, "code": source or "", "error": ""})
+
+    text = source or ""
+    lines = text.splitlines(keepends=True)
+    line_starts = []
+    pos = 0
+    for ln in lines:
+        line_starts.append(pos)
+        pos += len(ln)
+
+    spans = []
+    try:
+        for tok in tokenize.generate_tokens(StringIO(text).readline):
+            if tok.type == tokenize.NAME and tok.string == old_id:
+                s_row, s_col = tok.start
+                e_row, e_col = tok.end
+                if 1 <= s_row <= len(line_starts) and 1 <= e_row <= len(line_starts):
+                    start_off = line_starts[s_row - 1] + s_col
+                    end_off = line_starts[e_row - 1] + e_col
+                    if text[start_off:end_off] == old_id:
+                        spans.append((start_off, end_off))
+    except tokenize.TokenError:
+        # Partial tokenization still yields spans gathered before EOF error
+        pass
+    except Exception as ex:
+        return json.dumps({"ok": False, "count": 0, "code": text, "error": str(ex)})
+
+    if not spans:
+        return json.dumps({"ok": True, "count": 0, "code": text, "error": ""})
+
+    out_parts = []
+    last = 0
+    for start_off, end_off in spans:
+        if start_off < last:
+            continue
+        out_parts.append(text[last:start_off])
+        out_parts.append(new_id)
+        last = end_off
+    out_parts.append(text[last:])
+
+    return json.dumps({
+        "ok": True,
+        "count": len(spans),
+        "code": "".join(out_parts),
+        "error": "",
+    })
+
+
+def get_installed_modules(workspace_dir=None):
+    modules = []
+    seen = set()
+
+    abs_ws = os.path.abspath(workspace_dir) if workspace_dir and os.path.isdir(workspace_dir) else None
+    if abs_ws:
+        try:
+            for fn in sorted(os.listdir(abs_ws)):
+                if fn.endswith(".py") and not fn.startswith("_"):
+                    mod_name = fn[:-3]
+                    if mod_name.isidentifier() and mod_name not in seen:
+                        seen.add(mod_name)
+                        modules.append({"name": mod_name, "category": "workspace"})
+        except Exception:
+            pass
+
+    try:
+        stdlib_names = getattr(sys, "stdlib_module_names", frozenset())
+        for mod_info in pkgutil.iter_modules():
+            name = mod_info.name
+            if not name or name.startswith("_") or name in seen:
+                continue
+            seen.add(name)
+            cat = "stdlib" if name in stdlib_names else "installed"
+            modules.append({"name": name, "category": cat})
+
+        for name in sorted(stdlib_names):
+            if name and not name.startswith("_") and name not in seen:
+                seen.add(name)
+                modules.append({"name": name, "category": "stdlib"})
+    except Exception:
+        pass
+
+    order = {"workspace": 0, "installed": 1, "stdlib": 2}
+    modules.sort(key=lambda m: (order.get(m["category"], 3), m["name"].lower()))
+    return json.dumps(modules[:300])
+
+
+def get_code_metrics(source):
+    text = source or ""
+    lines = text.splitlines()
+    total_lines = len(lines)
+    blank_lines = sum(1 for ln in lines if not ln.strip())
+    comment_lines = sum(1 for ln in lines if ln.lstrip().startswith("#"))
+    code_lines = max(0, total_lines - blank_lines - comment_lines)
+
+    functions = 0
+    classes = 0
+    imports = 0
+    try:
+        tree = ast.parse(text)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                functions += 1
+            elif isinstance(node, ast.ClassDef):
+                classes += 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                imports += 1
+    except Exception:
+        pass
+
+    return json.dumps({
+        "total_lines": total_lines,
+        "code_lines": code_lines,
+        "comment_lines": comment_lines,
+        "blank_lines": blank_lines,
+        "functions": functions,
+        "classes": classes,
+        "imports": imports,
+        "characters": len(text),
+    })
 

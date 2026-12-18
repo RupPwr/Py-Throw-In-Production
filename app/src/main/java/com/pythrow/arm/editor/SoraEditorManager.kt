@@ -412,6 +412,45 @@ object SoraEditorManager {
         }
     }
 
+    fun getWordAtCursor(editor: CodeEditor): String? {
+        return try {
+            val content = editor.text
+            val cursor = editor.cursor
+            if (cursor.isSelected && cursor.leftLine == cursor.rightLine) {
+                val lnStr = content.getLineString(cursor.leftLine)
+                val s = cursor.leftColumn.coerceIn(0, lnStr.length)
+                val e = cursor.rightColumn.coerceIn(s, lnStr.length)
+                val selected = lnStr.substring(s, e).trim()
+                if (selected.isNotEmpty() && selected.all { it.isLetterOrDigit() || it == '_' }) {
+                    return selected
+                }
+            }
+            val lineIdx = cursor.leftLine.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+            val lineStr = content.getLineString(lineIdx)
+            if (lineStr.isEmpty()) return null
+            var pos = cursor.leftColumn.coerceIn(0, lineStr.length)
+            if (pos == lineStr.length && pos > 0) pos--
+            if (!lineStr[pos].isLetterOrDigit() && lineStr[pos] != '_') {
+                if (pos > 0 && (lineStr[pos - 1].isLetterOrDigit() || lineStr[pos - 1] == '_')) {
+                    pos--
+                } else {
+                    return null
+                }
+            }
+            var start = pos
+            while (start > 0 && (lineStr[start - 1].isLetterOrDigit() || lineStr[start - 1] == '_')) {
+                start--
+            }
+            var end = pos + 1
+            while (end < lineStr.length && (lineStr[end].isLetterOrDigit() || lineStr[end] == '_')) {
+                end++
+            }
+            lineStr.substring(start, end).takeIf { it.isNotEmpty() && !it[0].isDigit() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /**
      * Applies the dark color scheme to the editor.
      */

@@ -43,8 +43,28 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_rename_symbol"
+        android:title="Rename Symbol"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_run_args"
         android:title="Run with Arguments (sys.argv)"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_profile_run"
+        android:title="Profile Run (Time &amp; Memory)"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_packages"
+        android:title="Packages &amp; Modules"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_code_metrics"
+        android:title="Code Metrics"
         app:showAsAction="never" />
 
     <item
