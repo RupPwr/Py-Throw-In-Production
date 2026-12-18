@@ -11,7 +11,7 @@
 <!--        android:color="#2196F3" />-->
 
     <!-- Rounded corners -->
-    <corners android:radius="1.5dp" />
+    <corners android:radius="3dp" />
 
     <!-- Padding -->
     <padding

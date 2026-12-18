@@ -873,7 +873,7 @@ class OutputActivity : AppCompatActivity() {
 
         val badgeDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 1.5f * resources.displayMetrics.density
+            cornerRadius = 3f * resources.displayMetrics.density
             setColor(bgColor)
         }
         binding.layoutStatusBadge.background = badgeDrawable

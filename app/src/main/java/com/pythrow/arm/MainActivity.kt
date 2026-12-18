@@ -1059,7 +1059,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        val cornerPx = (1.5f * density).toInt().coerceAtLeast(1)
+        val cornerPx = (3f * density).toInt().coerceAtLeast(1)
         val btnReset = MaterialButton(
             this,
             null,

@@ -77,7 +77,7 @@
 
     <style name="ShapeAppearance.PyThrow.Sharp" parent="ShapeAppearance.Material3.Corner.Small">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">1.5dp</item>
+        <item name="cornerSize">3dp</item>
     </style>
 
     <style name="ThemeOverlay.PyThrow.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
@@ -112,22 +112,22 @@
 
     <style name="Widget.PyThrow.DialogButton" parent="Widget.Material3.Button.TextButton.Dialog">
         <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
-        <item name="cornerRadius">1.5dp</item>
+        <item name="cornerRadius">3dp</item>
     </style>
 
     <style name="Widget.PyThrow.MaterialButton" parent="Widget.Material3.Button">
         <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
-        <item name="cornerRadius">1.5dp</item>
+        <item name="cornerRadius">3dp</item>
     </style>
 
     <style name="Widget.PyThrow.MaterialButton.Outlined" parent="Widget.Material3.Button.OutlinedButton">
         <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
-        <item name="cornerRadius">1.5dp</item>
+        <item name="cornerRadius">3dp</item>
     </style>
 
     <style name="Widget.PyThrow.MaterialButton.Text" parent="Widget.Material3.Button.TextButton">
         <item name="shapeAppearance">@style/ShapeAppearance.PyThrow.Sharp</item>
-        <item name="cornerRadius">1.5dp</item>
+        <item name="cornerRadius">3dp</item>
     </style>
 
     <style name="Widget.PyThrow.MaterialAlertDialogTitle" parent="MaterialAlertDialog.Material3.Title.Text">
